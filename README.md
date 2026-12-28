@@ -1,21 +1,14 @@
 # AI 小镇
 
-## 加入玩家 QQ 群
-
-- **1 群（欢迎加入）　1137342950**
-- 2 群（已满）　130703560
-
----
-
 一个由 AI 居民自己过日子的小镇。你可以在旁边观察，也可以用自己的化身走进去，和他们说话。
 
 居民会安排日常、使用物品、结识邻居，并记住亲身经历。模型负责提出想法和行动，世界内核负责检查和执行；发生了什么，以世界里的实际结果为准。
 
 ![晴天午后的镇中心：广场、市集和一排排住宅，居民在路上走动](assets/readme/town-afternoon.jpg)
 
-> **这个仓库继续开发了。** 当前 `main` 已换成 Rust 世界内核与 HD-2D 客户端，后续开发统一在这里进行。原 Godot 版保留在 Git 历史中，见[旧版最后快照](https://github.com/mewamew/my_ai_town/tree/e8a1ee3cdb29c8b3650f7801a801db2ef30e4828)。
+> **这个仓库继续开发了。** 当前仓库 `cgisky1980/ai-town-rwkv` 基于上游 [mewamew/my_ai_town](https://github.com/mewamew/my_ai_town) 的 Rust 世界内核与 HD-2D 客户端，加入了内置 Ai00-X（RWKV-7）引擎、JEV 决策头、玩法语音和录像回放。原 Godot 版保留在 Git 历史中，见[旧版最后快照](https://github.com/mewamew/my_ai_town/tree/e8a1ee3cdb29c8b3650f7801a801db2ef30e4828)。
 >
-> **Windows 尚未实机测试。** Windows 应用壳和交叉编译脚本已经加入，但启动、WebView2、内置模型、存档及中文路径仍需实机验证。
+> **Windows 已在本机实机验证。** 桌面应用壳、WebView2、内置 Ai00-X 引擎、模型切换与中文路径已在本机跑通；其他 Windows 机器仍需按[平台状态](#平台状态)确认。
 >
 > 新版目前提供源码和打包脚本。仓库既有的 Godot 版 Release 不对应本文截图和运行方式，请勿混用。
 
@@ -24,6 +17,13 @@
 ## 更新日志
 
 按日期从新到旧。截图在 macOS 的 Chrome 里运行源码时截取，用的是复制出来的存档；居民的行动和对话来自模型，每次运行都不一样。
+
+### 2026-12-28 · 内置 RWKV 引擎、JEV、玩法语音与回放
+
+- **内置 Ai00-X 引擎（多模型）。** 应用自带 `ai00-engine`，世界进程按需启动，不再需要先运行 `pnpm engine` 或连接 `127.0.0.1:8080`。模型目录里的 `.gguf` 都可选（本机现有 12 个 RWKV-7 模型），默认模型 `rwkv7-g1n-1.5b-Q4_K_M`；模型配置里内置服务排在前面，其他 RWKV 模型紧随其后。
+- **JEV 决策头 + RWKV 1.5B（本地）。** 村民的生活决策和玩法行动由 JEV 决策头选择，台词与想法由 RWKV 1.5B 写；JEV 不用配置也不用在默认模型里选，模型服务里默认可用。
+- **玩法语音（Qwen3-TTS）。** 狼人杀、执剑人之夜的发言按顺序合成并播放，可在设定或游戏菜单里开关。
+- **录像回放。** 「世界观 → 规则 → 录像」每卷可以「回放」，支持播放/暂停、拖动进度、1/2/4/8 倍速、切换卷，以及和语音同步的台词显示。
 
 ### 2026-11-08 · 0.4.0：执剑人之夜、大逃杀只活一个、动态贴边
 
@@ -197,7 +197,7 @@ _以上三张为 2026-10-19 在 macOS 的 Chrome 中运行新版源码时截取�
 #### 开始第一局
 
 1. 在选镇页选择「霜灯镇 · 风暴前夜」，进入开局设置。第一次玩建议保留 **6 小时**、六名居民和关闭个人生理的默认设置，给运输、施工和调整留出时间；2 小时短局节奏更紧，12 小时长局更考验持续供给。
-2. 给居民选择可用的模型，再点「开始这一局」。已配置的本地 Qwen/Ollama 可以直接使用，无需 API key；本地模型服务必须保持运行。六人的职业提供初始分工倾向，具体行动仍由模型决定。
+2. 给居民选择可用的模型，再点「开始这一局」。内置 Ai00-X 引擎和 JEV 会在需要时自动启动，在线服务填好密钥即可。六人的职业提供初始分工倾向，具体行动仍由模型决定。
 3. 开局完成后仍处于暂停状态，点左上角 **▶** 开始运行，再用正常速度观察第一轮出发。在「居民与值守记录」中看任务、贡献与最近镇报；点居民的「资料」可查看他的计划与状态。不要把正在路上或原地劳动当作没有行动。
 4. 打开「热源与法令」，先确认燃料、食物和避难所温度，再决定升温或颁布法令。空格可暂停或继续，适合在降温前检查储备。
 
@@ -275,8 +275,8 @@ Windows 可运行 `node scripts/windows/build-local-launcher.mjs`，在根目录
 先安装 Node.js（见 `.nvmrc`，最低 22.18）、Corepack 和 Rust 工具链 1.88.0。在 macOS 上按以下步骤运行：
 
 ```sh
-git clone https://github.com/mewamew/my_ai_town.git
-cd my_ai_town
+git clone https://github.com/cgisky1980/ai-town-rwkv.git
+cd ai-town-rwkv
 corepack pnpm install --frozen-lockfile
 cargo +1.88.0 build --locked -p host -p manager --bins
 corepack pnpm build
@@ -285,13 +285,13 @@ corepack pnpm preview
 
 打开 `http://127.0.0.1:5174`。
 
-源码仓库不包含内置模型的推理程序和权重。要在 Apple 芯片的 Mac 上使用本地模型，先准备 CMake 和 Xcode 命令行工具，再运行：
+源码仓库不包含推理程序和模型权重。本地推理使用 Ai00-X Engine 的 `ai00-engine`，先把它放进 `target/builtin-model/`：
 
 ```sh
-node scripts/builtin-model/build.mjs
+node scripts/builtin-model/install-engine.mjs   # 从 ai00-x-engine 的编译产物或 AI00_ENGINE_EXE 复制
 ```
 
-这会下载固定版本的 llama.cpp 并编译推理程序。重启管理服务后，到「设定 → 内置模型」下载模型文件（约 529 MB）；下载完成后，村民决策可在本地运行。仅运行上面的前端与 Rust 构建，不会自动编译推理程序。
+重启管理服务后，「设定 → 内置模型」可下载微调小模型（约 529 MB）；「内置 Ai00-X 引擎」直接使用本机模型目录 `%LOCALAPPDATA%\ai00_engine\models\shoumenchougou`（其他平台在 `~/.local/share/ai00_engine/models/shoumenchougou`，可用 `AI_TOWN_AI00_MODEL_DIR` 或 `application.json` 的 `ai00_model_dir` 改）里的 `.gguf`，默认 `rwkv7-g1n-1.5b-Q4_K_M`，不用再单独运行 `pnpm engine`。仅运行上面的前端与 Rust 构建，不会自动准备推理程序。
 
 也可以在游戏里配置自己的在线模型地址和 API 密钥。在线调用的费用由服务商收取；居民越多、运行越久，请求通常越多。请先从少量居民开始。
 
@@ -312,7 +312,7 @@ node scripts/builtin-model/build.mjs
 - macOS 数据目录：`~/Library/Application Support/MyAiTown`；Windows 目标目录：`%LOCALAPPDATA%\MyAiTown`。可通过 `AI_TOWN_HOME` 指向独立数据目录，适合测试和备份。
 - 新版不会自动读取、转换或删除旧 Godot 存档。升级前保留旧版目录和存档，需要旧版时从历史快照使用。
 - 村民行动来自模型。模型不可用时会暂停相关决策；本地模型的能力和速度受设备限制，不保证每次都能做出合理决定。
-- 内置模型用于村民生活；一句话建镇和写人设仍需要在线模型。首次下载模型与检查更新需要联网。
+- 内置模型、内置 Ai00-X 引擎和 JEV 都用于村民生活；一句话建镇和写人设仍需要在线模型。首次下载模型与检查更新需要联网。内置 Ai00-X 引擎的模型默认取自本机模型目录，不随仓库分发。
 - API 密钥保存在本机。使用在线模型时，相应请求中的人设、对话、记忆和世界上下文会发送给你配置的服务商；不要在公开 Issue 中粘贴密钥或未经检查的存档、日志。
 
 ## 授权与参与
@@ -321,6 +321,4 @@ node scripts/builtin-model/build.mjs
 
 第三方依赖、Kenney 音效、llama.cpp 和下载的模型沿用各自许可，其既有权利不受项目非商业限制。音乐、美术与图标已由维护者确认自有或已获授权，可随项目分发；具体范围见 [NOTICE](NOTICE) 和[素材说明](licenses/ASSETS.txt)。
 
-欢迎在 [Issues](https://github.com/mewamew/my_ai_town/issues) 反馈。请附上系统、启动方式、复现步骤和脱敏后的报错；Windows 反馈请注明系统版本与 WebView2 情况。提交改动前请阅读 [AGENTS.md](AGENTS.md) 并运行[检查命令](docs/README.md#检查)。当前 `crates/` 的核心改动由维护者处理，其余改动可通过 PR 提交。
-
-**玩家 QQ 群** · 欢迎加入 **1 群（1137342950）** 一起讨论。2 群（130703560）已满。
+欢迎在 [Issues](https://github.com/cgisky1980/ai-town-rwkv/issues) 反馈。请附上系统、启动方式、复现步骤和脱敏后的报错；Windows 反馈请注明系统版本与 WebView2 情况。提交改动前请阅读 [AGENTS.md](AGENTS.md) 并运行[检查命令](docs/README.md#检查)。当前 `crates/` 的核心改动由维护者处理，其余改动可通过 PR 提交。
