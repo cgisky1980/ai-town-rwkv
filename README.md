@@ -6,9 +6,15 @@
 
 ![晴天午后的镇中心：广场、市集和一排排住宅，居民在路上走动](assets/readme/town-afternoon.jpg)
 
-> **这个仓库继续开发了。** 当前仓库 `cgisky1980/ai-town-rwkv` 基于上游 [mewamew/my_ai_town](https://github.com/mewamew/my_ai_town) 的 Rust 世界内核与 HD-2D 客户端，加入了内置 Ai00-X（RWKV-7）引擎、JEV 决策头、玩法语音和录像回放。原 Godot 版保留在 Git 历史中，见[旧版最后快照](https://github.com/mewamew/my_ai_town/tree/e8a1ee3cdb29c8b3650f7801a801db2ef30e4828)。
+> **这个仓库继续开发了。** 当前仓库 `cgisky1980/ai-town-rwkv` 基于上游 [mewamew/my_ai_town](https://github.com/mewamew/my_ai_town) 的 Rust 世界内核与 HD-2D 客户端。**本仓库的修改范围主要在本地模型与回放体验：**
 >
-> **Windows 已在本机实机验证。** 桌面应用壳、WebView2、内置 Ai00-X 引擎、模型切换与中文路径已在本机跑通；其他 Windows 机器仍需按[平台状态](#平台状态)确认。
+> - **内置 Ai00-X（RWKV-7）引擎与多模型选择**：应用自带 `ai00-engine`，世界进程按需启动，不再需要外部 `127.0.0.1:8080` 服务；模型目录里的 RWKV `.gguf` 均可选，默认 `rwkv7-g1n-1.5b-Q4_K_M`，模型配置里内置服务排在前面，其他 RWKV 模型紧随其后。
+> - **JEV 决策头 + RWKV 1.5B（本地）**：村民生活决策与玩法行动由 JEV 决策头选择，台词和想法由 RWKV 1.5B 生成；JEV 默认可用，不用配置也不用在默认模型里选。
+> - **玩法语音（Qwen3-TTS）**：狼人杀、执剑人之夜的发言按顺序合成播放，可在设定或游戏菜单里开关。
+> - **录像回放**：每卷录像可回放，支持播放/暂停、拖动进度、1/2/4/8 倍速、切换卷，以及与语音同步的台词显示。
+> - **Windows 本机验证**：桌面应用壳、WebView2、内置引擎、模型切换和中文路径已在本机跑通；其他 Windows 机器仍需按[平台状态](#平台状态)确认。
+>
+> 其余世界内核、地图、玩法和美术沿用上游。原 Godot 版保留在 Git 历史中，见[旧版最后快照](https://github.com/mewamew/my_ai_town/tree/e8a1ee3cdb29c8b3650f7801a801db2ef30e4828)。
 >
 > 新版目前提供源码和打包脚本。仓库既有的 Godot 版 Release 不对应本文截图和运行方式，请勿混用。
 
