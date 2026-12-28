@@ -296,6 +296,8 @@ export interface ProviderView {
   key_mask: string
   /** 「模型服务」里给这个服务填的模型名，选这个服务时自动填上；没填过为空串 */
   model: string
+  /** 本机服务能直接选的模型清单（内置 Ai00-X 引擎）；没有动态清单时缺省 */
+  models?: string[]
 }
 /** 外观：地图上的区分标记和像素小人的长相，旧存档可带形象编号 */
 export interface Appearance {

@@ -1,7 +1,9 @@
 import type { ActiveModelChoice, ProviderView, ServerMsg } from '../protocol'
 import { statusLine } from '../dom'
 import {
+  AI00,
   BUILTIN,
+  JEV,
   PRESETS,
   modelCandidates,
   needsKey,
@@ -35,6 +37,7 @@ export function createModelPage(deps: PageDeps): SettingsPage {
   const datalist = $<HTMLDataListElement>(el, '#use-model-list')
   const provState = $<HTMLElement>(el, '#use-prov-state')
   const current = $<HTMLElement>(el, '#use-current')
+  const goto = $<HTMLButtonElement>(el, '#use-goto')
   const status = $<HTMLElement>(el, '.page-status')
 
   let configured: ProviderView[] = []
@@ -77,6 +80,7 @@ export function createModelPage(deps: PageDeps): SettingsPage {
         ? chosen.provider
         : (configured[0]?.id ?? '')
     model.value = active?.model ?? ''
+    goto.hidden = !sel.value || sel.value === BUILTIN || sel.value === JEV || sel.value === AI00
     fillModels()
     renderProvState()
     renderCurrent()
@@ -86,7 +90,7 @@ export function createModelPage(deps: PageDeps): SettingsPage {
     current.textContent = active
       ? `当前：${presetOf(active.provider)?.name ?? active.provider} / ${active.model}`
       : builtin
-        ? '尚未指定模型；村民可以用内置模型，写人设、生成人物要用在线的模型服务。'
+        ? '尚未指定模型；村民可以用内置模型或本地 JEV 模型，写人设、生成人物要用在线的模型服务。'
         : '尚未指定模型；未指定时调用会失败并等待。'
     if (configured.length === 0) {
       current.textContent += builtin
@@ -105,11 +109,12 @@ export function createModelPage(deps: PageDeps): SettingsPage {
     // 再没有用预置的缺省（可再手改）；都没有的留空，不能沿用上一家的模型名
     model.value =
       sel.value === active?.provider ? active.model : providerModel(sel.value, confOf(sel.value))
+    goto.hidden = !sel.value || sel.value === BUILTIN || sel.value === JEV || sel.value === AI00
     fillModels()
     onInput()
   })
   model.addEventListener('input', onInput)
-  $<HTMLButtonElement>(el, '#use-goto').onclick = () => {
+  goto.onclick = () => {
     if (sel.value) deps.showPage('prov-' + sel.value)
   }
 
@@ -159,8 +164,8 @@ export function createModelPage(deps: PageDeps): SettingsPage {
     },
     handleMsg(msg: ServerMsg) {
       if (msg.type !== 'model_config') return
-      // 默认模型还要写人设、生成人物，内置模型只练过村民过日子
-      configured = msg.providers.filter((p) => p.id !== BUILTIN)
+      // 默认模型还要写人设、生成人物，内置模型和 JEV 只练过村民过日子
+      configured = msg.providers.filter((p) => p.id !== BUILTIN && p.id !== JEV)
       builtin = configured.length < msg.providers.length
       active = msg.active
       if (!dirty) fill()

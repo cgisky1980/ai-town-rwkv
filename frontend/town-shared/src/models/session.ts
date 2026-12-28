@@ -4,7 +4,7 @@
 import type { Receipt, SaveCommand } from '../connection'
 import { newId } from '../ids'
 import type { ClientMsg, ModelChoice, ServerMsg } from '../protocol'
-import { PRESETS, providerRow, quickModelNames } from '../providers'
+import { PRESETS, choiceModels, providerRow } from '../providers'
 import type { ShellPanel } from '../shell/panel'
 import {
   connectModel,
@@ -102,7 +102,7 @@ export function createModelSession(deps: {
       list.push({ ...active, name: providerName(active.provider) })
     for (const p of usable) {
       const current = active?.provider === p.id ? active.model : undefined
-      for (const model of quickModelNames(p.id, current, p.model)) {
+      for (const model of choiceModels(p, current)) {
         if (!list.some((o) => o.provider === p.id && o.model === model))
           list.push({ provider: p.id, model, name: providerName(p.id) })
       }

@@ -19,18 +19,51 @@ corepack pnpm preview   # http://127.0.0.1:5174
 
 ## 内置模型
 
-用村民真实请求微调的小模型，玩家在请村民和「使用模型」里直接选「内置模型」，不填地址和密钥。它只给村民过日子用，一句话建镇和写人设仍走在线模型。模型训练在仓库外进行；这里只放接入代码：llama.cpp 的 `llama-server` 由世界进程按需启动，题面按训练时的模板逐字渲染（`crates/agent/src/builtin.rs`）。
+用村民真实请求微调的小模型，玩家在请村民和「使用模型」里直接选「内置模型」，不填地址和密钥。它只给村民过日子用，一句话建镇和写人设仍走在线模型。模型训练在仓库外进行；这里只放接入代码：推理程序用 Ai00-X Engine 的 `ai00-engine`（`ai00-engine serve`，OpenAI 兼容 `/v1/chat/completions`），由世界进程按需启动，消息和工具交给引擎按 GGUF 里的 Qwen 模板渲染成训练时的题面（同一份模板留在 `crates/agent/src/builtin.rs`，用来核对和补全交谈编号）。
 
 推理程序随安装包带，模型文件不带：发布在魔搭（发布处见 `crates/host/src/application.rs` 的 `BUILTIN_SOURCE`），游戏第一次用时下载到用户数据目录的 `builtin-model/`，之后按 `manifest.json` 自动更新——下载、续传、核对和换上都在 `crates/host/src/builtin_store.rs`，管理服务直接调它。游戏只取格式号（`builtin.rs` 的 `FORMAT`）和自己一样的版本；题面模板、工具定义的写法或推理程序改得旧模型用不了时，把格式号加一。
 
+开发时把 `ai00-engine` 放进 `target/builtin-model/`：
+
 ```sh
-node scripts/builtin-model/build.mjs [--llama <llama.cpp 源码目录>]            # 电脑：target/builtin-model/llama-server
-node scripts/builtin-model/build.mjs [--llama <llama.cpp 源码目录>] --android  # 手机：target/builtin-model-android/llama-server
-node scripts/builtin-model/build.mjs [--llama <llama.cpp 源码目录>] --windows  # Windows：target/builtin-model-windows/llama-server.exe
-node scripts/builtin-model/build.mjs --gguf <模型.gguf>                        # 另外把没发布的模型装进本机，当作今天的测试版
+node scripts/builtin-model/install-engine.mjs   # 从 ../ai00-x-dev 的编译产物或 AI00_ENGINE_EXE 复制 ai00-engine
+node scripts/builtin-model/build.mjs --gguf <模型.gguf>   # 另外把没发布的模型装进本机，当作今天的测试版
 ```
 
-`build.mjs` 把固定版本的 llama.cpp 编成单个 `llama-server`（电脑用 Metal，手机用 CPU，Windows 用 CPU 且要求 AVX2）。重启 `pnpm dev` 或 `preview` 后设定里就有「内置模型」；安卓、mac、Windows 打包时看到它就带上。新版本在训练环境里发布，这里不放发布工具。想换成自己的模型：照 `builtin_store.rs` 开头写的清单格式放一份 `manifest.json` 和模型文件，设 `AI_TOWN_MODEL_SOURCE=<它的地址>` 再启动管理服务。服务日志在各小镇的 `logs/builtin-model.log`。
+重启 `pnpm dev` 或 `preview` 后设定里就有「内置模型」；安卓、mac、Windows 打包时看到它就带上。世界进程按 `crates/host/src/builtin.rs` 的写法起服务：`ai00-engine serve --model … --alias ai-town-villager --addr 127.0.0.1:<端口> --ctx 32768 --kv q8 --think false --no-webui --gpu --parallel 4`，没有可用 GPU 时退回 CPU 单请求（不带 `--gpu` / `--parallel`）；服务日志在各小镇的 `logs/builtin-model.log`。新版本在训练环境里发布，这里不放发布工具。想换成自己的模型：照 `builtin_store.rs` 开头写的清单格式放一份 `manifest.json` 和模型文件，设 `AI_TOWN_MODEL_SOURCE=<它的地址>` 再启动管理服务。
+
+## 内置 Ai00-X 引擎（多模型）
+
+「模型服务」里预置了只读的「内置 Ai00-X 引擎」（服务编号 `ai00-x`，随应用带 `ai00-engine`，不用填地址和密钥），`config/providers.json` 默认把默认模型指到它，缺省模型 `rwkv7-g1n-1.5b-Q4_K_M`。不用先起外部引擎，也不再用 `http://127.0.0.1:8080/v1`：世界进程（`crates/host/src/ai00.rs`）收到 `ai00-x` 的请求时按需启动应用自带的 `ai00-engine serve`，退出时跟着停，引擎自己退出后下一次请求会重新起。`scripts/ai00-engine.mjs` 和 `pnpm engine` 只留作开发时单独起引擎调试。
+
+模型是模型目录里的 `.gguf` 文件，默认目录 `%LOCALAPPDATA%\ai00_engine\models\shoumenchougou`（Windows；其它平台在 `~/.local/share/ai00_engine/models/shoumenchougou`，原来 Ai00-X 客户端放 RWKV 模型的地方），可用 `AI_TOWN_AI00_MODEL_DIR` 或 `config/application.json` 的 `ai00_model_dir` 换。目录里每个单文件 `.gguf`（跳过 `mmproj*` 与 `-of-` 分片）都是一个可选模型：在「设定 · 默认模型」的模型名下拉或角色卡「模型」里挑，本机现有 12 个 RWKV-7 模型（`rwkv7-g1n-1.5b-Q4_K_M` 排最前，其后 0.1B～13.3B 的 Q4_K_M / Q8_0）。内置服务（内置 Ai00-X 引擎、JEV、内置模型）在模型服务和选择列表里排在在线服务前面；JEV 不用配置也不用在「默认模型」里选，配好模型目录和决策头时默认就在，村民角色卡的「模型」里可直接用。世界进程写一份 `--router` 表（各小镇 `logs/ai00-router.toml`），每个模型一节，启动参数 `serve --router … --addr 127.0.0.1:<随机端口> --ctx 32768 --kv q8 --think false --no-webui --gpu --parallel 4`，GPU 起不来退回 CPU；请求里的 `model` 填模型名，引擎按需加载并在不同模型间切换（同一时间只加载一个模型）。日志在各小镇的 `logs/ai00-engine.log`；首页「模型服务」的连通测试由管理服务直接起同一个引擎，测完就停，日志在用户数据目录的 `logs/ai00-engine.log`。
+
+`ai00-x` 的村民请求走本地结构化 JSON 工具回复（和 Ollama 的 Qwen3.5 同一条，`crates/agent/src/completion/local.rs`）：RWKV-7 的聊天模板不返回 OpenAI `tool_calls`，由引擎的 `response_format` JSON Schema 约束出一次工具调用。
+
+引擎的 RWKV-7 GPU 路径支持多槽并发：`ai00-engine serve` 默认 40 个槽（`STRATA_RWKV_SLOTS`，2–64），其中最多 12 路同时解码（批量前向，`STRATA_RWKV_CONCURRENCY` 可调），其余槽存多轮和跨会话的前缀检查点；prefill 分块与解码交替，排队时优先算缓存命中的短续轮。`ai00-x` 的村民请求不追加末尾临时 `decision_state`，多轮题面能接上前缀检查点。实测 8 居民并发时 RWKV-7 7.2B 的并发和缓存正常，但题面遵循明显弱于微调的内置模型，村民日常决策仍推荐「内置模型」（对比数据见 `参考/Ai00-X引擎接入-实施记录.md` 第七节）。
+
+## JEV 决策头 + RWKV 1.5B（本地混合模型）
+
+配好本机模型目录和决策头后，角色卡的「模型服务」下拉里多出「JEV 决策 + RWKV 1.5B（本地）」（服务编号 `jev`，默认模型 `小镇决策`），只给村民过日子用，不写人设、不建镇。村民的生活决策由 RWKV-0.1B 的 mean-hidden 线性决策头（JEV）选意图和具体动作，交谈轮由决策头选继续说还是告辞；心声、交谈台词、等待理由和整理摘要由 RWKV-1.5B 写。玩法里的 `mode_action`（狼人杀/执剑人之夜的发言、投票、夜里行动、按不按开关，霜灯镇的劳动）也走 JEV：观察里的玩法一栏进入状态，有要交的选择时由候选头在玩法候选里选，发言台词由 1.5B 写。两个模型都由世界进程按需起 `ai00-engine`（`hidden` 与 `serve`），退出时跟着停，日志在各小镇的 `logs/jev-hidden.log`、`logs/jev-text.log`。
+
+准备：模型目录里放 `rwkv7-g1d-0.1b-Q4_K_M.gguf` 和 `rwkv7-g1n-1.5b-Q8_0.gguf`，决策头在 `config/jev/heads/`。启动管理服务前设 `AI_TOWN_JEV_MODEL_DIR=<模型目录>`（或在 `config/application.json` 写 `jev_model_dir`），`jev_heads_path` 缺省 `config/jev/heads`。缺模型文件时用 JEV 的村民停在等模型上。
+
+重训决策头：先用内置微调模型跑一局并开 `trace_full_prompts`，从 `towns/<小镇>/logs/resident-agent-*.jsonl` 抽样本、提特征、训练并写回 `config/jev/heads/`。内置微调模型不会调 `mode_action`，所以有玩法选择的请求由 `jev_dataset` 按固定策略打 `mode` 标签（题面、候选和状态仍取自真实请求），其余用老师动作：
+
+```sh
+cargo run --release -p host --example jev_dataset -- dataset.jsonl <轨迹.jsonl...>
+uv run --with torch scripts/jev/train_heads.py --dataset dataset.jsonl \
+  --engine target/builtin-model/ai00-engine.exe \
+  --model <rwkv7-g1d-0.1b-Q4_K_M.gguf> --out config/jev/heads
+```
+
+决策头：`life-intent-head.json`（生活意图 8 类 + 玩法 `mode`）、`action-choice-head.json`（意图内候选动作二选，含玩法候选）、`chat-op-head.json`（交谈 say/leave），`manifest.json` 记样本数和交叉验证指标。设计、实测和已知限制见 `参考/Ai00-X引擎接入-实施记录.md` 第八节。
+
+## 玩法发言语音（Qwen3-TTS）
+
+狼人杀和执剑人之夜里轮流发言时，新出现的发言按先后排队，由前端 `POST /api/towns/tts` 请管理服务合成语音（`crates/host/src/tts.rs`）：按需起 `ai00-engine tts`（Qwen3-TTS 1.7B），按居民编号从模型目录的 `preset_speakers/` 里固定挑一个音色，返回 24 kHz 单声道 16 位 WAV；最近 64 条按文本缓存，引擎日志在用户配置目录的 `tts.log`。前端在 `frontend/town-shared/src/audio/voice.ts` 里管队列、首次手势解锁和开关：游戏菜单与「设定 · 声音与按键」都有「语音」开关，默认开；没配置语音模型或合成失败时静默跳过，只显示文字。
+
+准备：把完整的 Qwen3-TTS 模型目录（含 `qwen3_tts_talker` / `qwen3_tts_predictor` / `qwen3_assets` 的 `gguf_q4_k_m`、`mtmd` 与 `preset_speakers/`）放在本机，启动管理服务前设 `AI_TOWN_TTS_MODEL_DIR=<模型目录>`，或在 `config/application.json` 写 `tts_model_dir`。浏览器要求页面先有一次点击才允许播放声音。
 
 ## 安卓版
 
@@ -77,6 +110,8 @@ node scripts/windows/build-local-launcher.mjs
 
 可以在 Mac 上交叉编译。应用壳（`windows/`，Rust + WebView2）和 mac 版一样启动管理服务与世界进程，在窗口里打开同一套页面。产物是 zip，解压后双击「AI小镇.exe」，不用安装；目标平台是 64 位 Windows 10、11，画面靠系统的 WebView2 运行时（没有时提示去下载）。数据目录 `%LOCALAPPDATA%\MyAiTown`（可用 `AI_TOWN_HOME` 改），服务日志在它下面的 `logs\`。需要 `rustup target add x86_64-pc-windows-gnu --toolchain 1.88.0` 和 `brew install mingw-w64`。
 
+本机 Windows 调试也可以直接用 MSVC 工具链构建应用壳：`cargo build --release --locked --manifest-path windows/Cargo.toml`（`build.rs` 会自动找 Windows SDK 的 `rc.exe`）。用 `scripts/app-bundle.mjs` 的 `stageAppBundle` 整理 `resources/`，再补上 `town-manager.exe`、`town-host.exe` 和 `resources/app/builtin-model/ai00-engine.exe`，放在 `AITown.exe` 旁边即可运行。
+
 ```sh
 node scripts/windows/build.mjs   # target/windows/ai-town-<版本>-windows-x64.zip
 ```
@@ -101,7 +136,9 @@ console.log({
 
 ## 录像与拍素材
 
-「世界观」面板「规则」下面的录像开关（缺省开）开着时，世界进程把发给页面的名册和事件录进小镇目录的 `recordings/`，每打开一次世界一卷，什么也没发生的卷不留。重演时不开世界、不调模型，同一段拍几遍都一样：
+「世界观」面板「规则」下面的录像开关（缺省开）开着时，世界进程把发给页面的名册和事件录进小镇目录的 `recordings/`，每打开一次世界一卷，什么也没发生的卷不留。每卷旁边的「回放」按钮在游戏里直接看录像（`game.html?map=<小镇>&replay=1&reel=<卷>`）：支持播放/暂停、拖动进度、1×/2×/4×/8×、切换卷和返回；镜头可以拖动、缩放或点跟随；玩法发言会照常调本机 TTS 朗读。回放到玩法发言时画面会停在这一句，等语音念完再继续，念完发言卡收起、下一句开口再显示；控制条上有语音开关（关掉语音后按倍速直接播）。回放页通过管理服务的只读录像接口 `/api/towns/<id>/recordings` 读文件，不开世界、不调模型，同一段拍几遍都一样。
+
+也可以把录像读成剧本找片段，或用 `shoot.mjs` 换机位拍成视频：
 
 ```sh
 node scripts/replay/script.mjs <小镇> --reels                   # 录下的几卷
@@ -110,7 +147,7 @@ node scripts/replay/shoot.mjs 镜头单.json --draft               # 小样：12
 node scripts/replay/shoot.mjs 镜头单.json                       # 成片：缺省 3840×2160、60 帧
 ```
 
-`shoot.mjs` 要一个正在跑的前端（缺省 5174，`--base` 换）、ffmpeg 和 Chrome（无头、走真 GPU）；镜头单怎么写见它的开头。每段出一个 mp4（时间码按录像时刻，几个机位在剪辑软件里按时间码对齐）、台词和心声两份 SRT、一张样片图。录像的行写法改了，`crates/host/src/recording.rs` 和 `scripts/replay/reel.mjs` 的格式号一起加一。
+`shoot.mjs` 要一个正在跑的前端（缺省 5174，`--base` 换）、ffmpeg 和 Chrome（无头、走真 GPU），打开的是 `game.html?...&replay=1&shoot=1`（等拍摄脚本递录像，不是玩家回放页）；镜头单怎么写见它的开头。每段出一个 mp4（时间码按录像时刻，几个机位在剪辑软件里按时间码对齐）、台词和心声两份 SRT、一张样片图。录像的行写法改了，`crates/host/src/recording.rs` 和 `scripts/replay/reel.mjs` 的格式号一起加一。
 
 ## 检查
 

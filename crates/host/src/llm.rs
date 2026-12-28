@@ -61,6 +61,12 @@ pub fn post_completion(
     if t.provider == crate::builtin::PROVIDER {
         return crate::builtin::complete(body);
     }
+    if t.provider == crate::jev::PROVIDER {
+        return crate::jev::complete_text(body);
+    }
+    if t.provider == crate::ai00::PROVIDER {
+        return crate::ai00::complete(&t.model, body);
+    }
     if t.base_url.is_empty() {
         return Err(ModelError::NotSent("未配置服务商端点".into()));
     }

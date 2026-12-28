@@ -15,6 +15,7 @@ export function createTownPanel(deps: {
   world: WorldSettingsController
   send: (msg: ClientMsg) => void
   townName: string
+  townId: string
   /** 打开前停下化身：按着的方向键松开（开着对话框时化身本来就不收按键） */
   onOpen: () => void
 }) {
@@ -46,7 +47,7 @@ export function createTownPanel(deps: {
     physiologyBox,
     createMiraclesSwitch(deps.world)
   )
-  const recording = createRecordingSection(deps.world)
+  const recording = createRecordingSection(deps.world, deps.townId)
   const reset = createResetSection(deps.send, deps.townName)
   const body = el('div', '', 'town-panel-body')
   body.append(worldview.el, rules, recording.el, reset.el)

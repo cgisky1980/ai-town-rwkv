@@ -2,12 +2,14 @@
 //! 服务进程入口在 main.rs。
 
 pub mod agent_trace;
+pub mod ai00;
 pub mod application;
 pub mod builtin;
 pub mod builtin_store;
 pub mod config;
 mod error;
 pub mod fnv;
+pub mod jev;
 pub mod library;
 pub mod llm;
 pub mod models;
@@ -17,6 +19,7 @@ pub mod process;
 pub mod recording;
 pub mod shutdown;
 pub mod tasks;
+pub mod tts;
 
 pub mod agent_worker;
 

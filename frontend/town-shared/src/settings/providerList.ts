@@ -1,5 +1,5 @@
 import type { ActiveModelChoice, ProviderView, ServerMsg } from '../protocol'
-import { BUILTIN, PRESETS, needsKey, type ProviderPreset } from '../providers'
+import { AI00, BUILTIN, JEV, PRESETS, needsKey, type ProviderPreset } from '../providers'
 import type { SettingsPage } from '../settingsCenter'
 import { button, el, statusLine } from '../dom'
 import { createProviderForm, type ProviderForm } from './provider'
@@ -16,7 +16,7 @@ import type { PageDeps } from './page'
 
 // 「模型服务」页：所有服务商一张表，每行服务名、状态、哪些村民在用、「填写 / 收起」。
 // 点开一行在行下显示该服务商的编辑表单；保存时把各行的修改合成一条 set_model_config。
-// 内置模型排在最前面，点开是下载和更新的几行（models/builtinRows.ts），不用填什么。
+// 内置服务不用填：内置 Ai00-X 引擎、内置模型、JEV 依次排在最前面，点开是说明或下载更新。
 
 /** 表上直接列出的常用服务商数，其余收在「展开」后面 */
 const COMMON = 7
@@ -63,7 +63,9 @@ export function createProviderListPage(deps: ProviderListDeps) {
   let showAll = false
   const open = new Set<string>()
 
-  const rows = PRESETS.filter((preset) => preset.id !== BUILTIN).map((preset) => {
+  const rows = PRESETS.filter(
+    (preset) => preset.id !== BUILTIN && preset.id !== JEV && preset.id !== AI00
+  ).map((preset) => {
     const form = createProviderForm(preset, deps)
     const row = el('div', '', 'prov-row')
     const name = el('b', preset.name, 'prov-name')
@@ -129,6 +131,36 @@ export function createProviderListPage(deps: ProviderListDeps) {
   })
   const builtinPanel = el('div', '', 'prov-form builtin-panel')
   builtinPanel.append(builtinRows.el)
+  // 内置 Ai00-X 引擎：不用填地址密钥，详情里列出模型目录里能选的模型
+  const ai00Users = el('span', '', 'prov-users')
+  const ai00State = el('span', '', 'prov-state')
+  const ai00Row = el('div', '', 'prov-row')
+  const ai00Panel = el('div', '', 'prov-form builtin-panel')
+  let ai00Open = false
+  const ai00Toggle = button(
+    '详情',
+    () => {
+      ai00Open = !ai00Open
+      render()
+    },
+    'prov-toggle'
+  )
+  ai00Row.append(el('b', '内置 Ai00-X 引擎', 'prov-name'), ai00State, ai00Users, ai00Toggle)
+  // JEV 混合模型：不用配置也不用勾选，应用配好模型目录和决策头时默认就在
+  const jevUsers = el('span', '', 'prov-users')
+  const jevState = el('span', '', 'prov-state')
+  const jevRow = el('div', '', 'prov-row')
+  const jevPanel = el('div', '', 'prov-form builtin-panel')
+  let jevOpen = false
+  const jevToggle = button(
+    '详情',
+    () => {
+      jevOpen = !jevOpen
+      render()
+    },
+    'prov-toggle'
+  )
+  jevRow.append(el('b', 'JEV 决策 + RWKV 1.5B（本地）', 'prov-name'), jevState, jevUsers, jevToggle)
   /** null：还没决定；第一次读到状态时，有要处理的事（没下载、在下载、有新版本）就展开 */
   let builtinOpen: boolean | null = null
   // 小镇开着时下好了新版：问一下推理服务是不是还在用旧的
@@ -148,6 +180,31 @@ export function createProviderListPage(deps: ProviderListDeps) {
 
   function render() {
     const nodes: HTMLElement[] = []
+    const ai00 = confOf(AI00)
+    if (ai00) {
+      const models = ai00.models ?? []
+      ai00State.textContent = models.length ? `内置 · ${models.length} 个模型` : '没有模型'
+      ai00State.className = `prov-state ${models.length ? 'local' : 'no'}`
+      ai00Users.textContent = usersText(AI00)
+      ai00Toggle.textContent = ai00Open ? '收起' : '详情'
+      ai00Row.classList.toggle('open', ai00Open)
+      nodes.push(ai00Row)
+      if (ai00Open) {
+        ai00Panel.replaceChildren(
+          el(
+            'p',
+            models.length ? `可用模型：${models.join('、')}` : '模型目录里还没有 .gguf 文件',
+            'hint'
+          ),
+          el(
+            'p',
+            '推理程序随应用自带，按需启动，不用另起外部引擎；在「默认模型」或村民角色卡的「模型」里从候选里选一个模型名。',
+            'hint'
+          )
+        )
+        nodes.push(ai00Panel)
+      }
+    }
     const view = builtinView(stale ? { restart: () => {}, restarting } : undefined)
     if (confOf(BUILTIN) && view) {
       const s = builtinStatus()
@@ -161,6 +218,26 @@ export function createProviderListPage(deps: ProviderListDeps) {
       if (builtinOpen) {
         builtinRows.render()
         nodes.push(builtinPanel)
+      }
+    }
+    const jev = confOf(JEV)
+    if (jev) {
+      jevState.textContent = '内置 · 默认可用'
+      jevState.className = 'prov-state local'
+      jevUsers.textContent = usersText(JEV)
+      jevToggle.textContent = jevOpen ? '收起' : '详情'
+      jevRow.classList.toggle('open', jevOpen)
+      nodes.push(jevRow)
+      if (jevOpen) {
+        jevPanel.replaceChildren(
+          el('p', `可用模型：${jev.model || '小镇决策'}`, 'hint'),
+          el(
+            'p',
+            '本地运行：JEV 决策头做决定，RWKV 1.5B 写文字，不用配置地址和密钥，也不用在「默认模型」里选；村民角色卡的「模型」里可以直接用。',
+            'hint'
+          )
+        )
+        nodes.push(jevPanel)
       }
     }
     // 排在后面的服务商只要有一个已存配置、正在改或被点开，就整表展开

@@ -1000,3 +1000,32 @@ fn an_event_only_wait_wakes_within_the_hour_and_unreachable_events_are_refused()
     let woke = life_request(&mut r, &mut w);
     assert!(said(&woke, r#""woke_by":"deadline""#), "到点醒来重看");
 }
+
+/// OpenAI 式的用量只有 prompt_tokens_details.cached_tokens（ai00-engine 这样给）：
+/// 命中照算，未命中按输入减命中；DeepSeek 直接给两个字段时仍照它给的。
+#[test]
+fn openai_style_usage_reads_cached_tokens_from_prompt_details() {
+    let openai = agent::conversation::Usage::from_chat_completion(&json!({
+        "usage": {"prompt_tokens": 120, "completion_tokens": 30,
+                  "prompt_tokens_details": {"cached_tokens": 80}}
+    }))
+    .unwrap();
+    assert_eq!(
+        (
+            openai.input_tokens,
+            openai.output_tokens,
+            openai.cache_hit_tokens,
+            openai.cache_miss_tokens
+        ),
+        (120, 30, 80, 40)
+    );
+    let deepseek = agent::conversation::Usage::from_chat_completion(&json!({
+        "usage": {"prompt_tokens": 120, "completion_tokens": 30,
+                  "prompt_cache_hit_tokens": 90, "prompt_cache_miss_tokens": 30}
+    }))
+    .unwrap();
+    assert_eq!(
+        (deepseek.cache_hit_tokens, deepseek.cache_miss_tokens),
+        (90, 30)
+    );
+}

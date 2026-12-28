@@ -40,7 +40,13 @@ function merge(base: Aim, aim: Aim): Aim {
   return next
 }
 
-export function createDirector(map: GameMap, source: ReplaySource, clock: VirtualClock) {
+export function createDirector(
+  map: GameMap,
+  source: ReplaySource,
+  clock: VirtualClock,
+  /** manualCamera：回放页让玩家自己拖镜头、点跟随，只有调用 camera/move 才由导演摆机位 */
+  options: { manualCamera?: boolean } = {}
+) {
   const camera = map.director
   if (!camera) throw Error('这张地图没有立体场景，拍不了')
   /** 录像放到哪（毫秒） */
@@ -64,6 +70,7 @@ export function createDirector(map: GameMap, source: ReplaySource, clock: Virtua
   }
   /** 每画一帧之前：按机位（或正在推拉的那一段）摆好镜头 */
   const frame = () => {
+    if (options.manualCamera && !move && Object.keys(steady).length === 0) return false
     const base = current()
     let next = resolve(steady, base)
     if (move) {
@@ -119,7 +126,7 @@ export function createDirector(map: GameMap, source: ReplaySource, clock: Virtua
     /** 从此时间只按 step 走，镜头连续移动 */
     hold() {
       clock.hold()
-      camera.setSmooth(true)
+      if (!options.manualCamera) camera.setSmooth(true)
     },
     /** 往前走 ms 毫秒：交出这段时间里录下的消息，再画一帧 */
     step(ms: number) {

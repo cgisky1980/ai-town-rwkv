@@ -1,8 +1,7 @@
 {
   "active": {
-    "model": "deepseek-chat",
-    "provider": "deepseek",
-    "resident": "阿树"
+    "model": "rwkv7-g1n-1.5b-Q4_K_M",
+    "provider": "ai00-x"
   },
   "providers": [
     {

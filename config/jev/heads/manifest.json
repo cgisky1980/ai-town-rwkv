@@ -1,0 +1,119 @@
+{
+  "format": 1,
+  "model": "rwkv7-g1d-0.1b-Q4_K_M.gguf",
+  "samples": 3054,
+  "files": {
+    "life-intent-head.json": {
+      "bytes": 178368,
+      "labels": [
+        "eat",
+        "rest",
+        "work",
+        "read",
+        "social",
+        "explore",
+        "home",
+        "wait",
+        "mode"
+      ]
+    },
+    "action-choice-head.json": {
+      "bytes": 64628,
+      "labels": [
+        "no",
+        "yes"
+      ]
+    },
+    "chat-op-head.json": {
+      "bytes": 64533,
+      "labels": [
+        "say",
+        "leave"
+      ]
+    }
+  },
+  "metrics": {
+    "intent": {
+      "counts": {
+        "read": 94,
+        "social": 61,
+        "eat": 94,
+        "explore": 54,
+        "work": 30,
+        "rest": 30,
+        "wait": 66,
+        "home": 60,
+        "mode": 77
+      },
+      "class_weighted": false,
+      "cv": {
+        "correct": 278,
+        "total": 566,
+        "accuracy": 0.4912,
+        "per_class": {
+          "eat": "49/94",
+          "rest": "9/30",
+          "work": "10/30",
+          "read": "51/94",
+          "social": "24/61",
+          "explore": "14/54",
+          "home": "24/60",
+          "wait": "22/66",
+          "mode": "75/77"
+        },
+        "confusions": {
+          "eat->read": 15,
+          "read->eat": 12,
+          "explore->read": 11,
+          "home->wait": 11,
+          "wait->read": 11,
+          "eat->wait": 10,
+          "social->read": 9,
+          "wait->social": 8
+        }
+      }
+    },
+    "choice": {
+      "counts": {
+        "yes": 519,
+        "no": 1637
+      },
+      "class_weighted": true,
+      "cv": {
+        "correct": 1796,
+        "total": 2156,
+        "accuracy": 0.833,
+        "per_class": {
+          "no": "1359/1637",
+          "yes": "437/519"
+        },
+        "confusions": {
+          "no->yes": 278,
+          "yes->no": 82
+        },
+        "state_top1": "400/518",
+        "state_accuracy": 0.7722
+      }
+    },
+    "chat_op": {
+      "counts": {
+        "say": 271,
+        "leave": 61
+      },
+      "class_weighted": true,
+      "cv": {
+        "correct": 307,
+        "total": 332,
+        "accuracy": 0.9247,
+        "per_class": {
+          "say": "249/271",
+          "leave": "58/61"
+        },
+        "confusions": {
+          "say->leave": 22,
+          "leave->say": 3
+        }
+      }
+    }
+  }
+}

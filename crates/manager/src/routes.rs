@@ -136,6 +136,23 @@ fn api(app: &App, req: &Request, rest: &str, get: bool) -> Result<Response, ApiE
         }
         // 建镇：生成在网页里做，这里理解描述、校验成品、暂存草稿、保存（见 creation.rs）
         (true, "/options") => return ok(crate::creation::options(&app.config)),
+        // 玩法发言的本地语音（host::tts）：按居民编号选音色，返回 24 kHz 单声道 WAV
+        (false, "/tts") => {
+            let request = body(req)?;
+            let app_config = crate::creation::load_app(&app.config)?;
+            let text = request["text"].as_str().unwrap_or("");
+            let voice = request["voice"].as_str().unwrap_or("");
+            let wav = host::tts::synthesize(&app_config, text, voice)
+                .map_err(|e| ApiError::new(503, e))?;
+            return Ok(Response {
+                status: 200,
+                headers: vec![
+                    ("Content-Type".into(), "audio/wav".into()),
+                    ("Cache-Control".into(), "no-store".into()),
+                ],
+                body: Body::Bytes(wav),
+            });
+        }
         (false, "/parse") => return ok(crate::creation::parse(&app.config, &body(req)?)?),
         (false, "/drafts") => return ok(app.drafts.put(&app.config, &body(req)?)?),
         (false, "/save") => return ok(app.drafts.save(&app.storage, &body(req)?)?),
@@ -181,6 +198,14 @@ fn api(app: &App, req: &Request, rest: &str, get: bool) -> Result<Response, ApiE
         parts.next().unwrap_or_default(),
     );
     let id = safe_id(id)?;
+    if get && (action == "recordings" || action.starts_with("recordings/")) {
+        return recordings(
+            app,
+            id,
+            action.strip_prefix("recordings").unwrap_or(""),
+            req,
+        );
+    }
     match (get, action) {
         (true, "map") => {
             let map = app.storage.map(id)?;
@@ -244,6 +269,98 @@ fn api(app: &App, req: &Request, rest: &str, get: bool) -> Result<Response, ApiE
         }
         _ => Err(ApiError::new(404, "操作不存在")),
     }
+}
+
+/// 录像只读接口：列出小镇的几卷（host::recording::list），或按卷取 header、段文件和录像时的地图。
+/// 读的是用户数据目录里世界进程写的文件；路径逐段校验，符号链接也必须在 recordings 目录内。
+fn recordings(app: &App, id: &str, rest: &str, req: &Request) -> Result<Response, ApiError> {
+    let town = app.storage.town(id)?;
+    let root = town.join(host::recording::RECORDINGS_DIR);
+    if rest.is_empty() {
+        return Ok(Response::json(
+            200,
+            &json!({ "reels": host::recording::list(&town, None) }),
+        ));
+    }
+    let rest = rest
+        .strip_prefix('/')
+        .ok_or_else(|| ApiError::new(404, "操作不存在"))?;
+    if let Some(hash) = rest.strip_prefix("maps/") {
+        if !valid_hash(hash) {
+            return Err(ApiError::bad("地图摘要无效"));
+        }
+        let file = root
+            .join(host::recording::MAPS_DIR)
+            .join(format!("{hash}.json.gz"));
+        return recording_file(&root, &file, "application/gzip", req);
+    }
+    let (reel, name) = rest
+        .split_once('/')
+        .ok_or_else(|| ApiError::new(404, "操作不存在"))?;
+    if !valid_reel(reel) {
+        return Err(ApiError::bad("录像编号无效"));
+    }
+    let (kind, file) = if name == "header.json" {
+        (
+            "application/json; charset=utf-8",
+            root.join(reel).join(name),
+        )
+    } else if valid_segment(name) {
+        let kind = if name.ends_with(".gz") {
+            "application/gzip"
+        } else {
+            "application/x-ndjson; charset=utf-8"
+        };
+        (kind, root.join(reel).join(name))
+    } else {
+        return Err(ApiError::new(404, "录像文件不存在"));
+    };
+    recording_file(&root, &file, kind, req)
+}
+
+fn valid_reel(id: &str) -> bool {
+    !id.is_empty()
+        && id != "maps"
+        && id.len() <= 64
+        && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+
+fn valid_segment(name: &str) -> bool {
+    let Some(stem) = name
+        .strip_suffix(".jsonl.gz")
+        .or_else(|| name.strip_suffix(".jsonl"))
+    else {
+        return false;
+    };
+    stem.len() >= 3
+        && stem.bytes().all(|b| b.is_ascii_digit())
+        && (stem.len() == 3 || !stem.starts_with('0'))
+}
+
+fn valid_hash(hash: &str) -> bool {
+    !hash.is_empty() && hash.len() <= 128 && hash.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn recording_file(
+    root: &Path,
+    file: &Path,
+    kind: &str,
+    req: &Request,
+) -> Result<Response, ApiError> {
+    let not_found = |e: std::io::Error| match e.kind() {
+        std::io::ErrorKind::NotFound => ApiError::new(404, "录像文件不存在"),
+        _ => ApiError::from(e),
+    };
+    let root = std::fs::canonicalize(root).map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => ApiError::new(404, "录像不存在"),
+        _ => ApiError::from(e),
+    })?;
+    let path = std::fs::canonicalize(file).map_err(not_found)?;
+    if !path.starts_with(&root) || !path.is_file() {
+        return Err(ApiError::new(404, "录像文件不存在"));
+    }
+    let file = File::open(path)?;
+    file_response(file, req, kind, "no-store")
 }
 
 const IMMUTABLE: &str = "public, max-age=31536000, immutable";

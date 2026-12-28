@@ -182,7 +182,8 @@ pub fn chat_response(
 /// 交谈编号只能照抄题面。训练数据里没有化身发起的交谈，模型见到 control/…/9 这样的编号时
 /// 只抄出中间一段，这时换回题面里包含这一段的完整编号；同一个化身的几场交谈前半段相同，取最后提到的
 /// 那场。太短的片段不换，免得对上别的交谈。补上化身交谈的训练数据后删掉。
-fn whole_id(id: &str, prompt: &str) -> Option<String> {
+/// 推理走 ai00-engine 时由 host 的 builtin::complete 在回复解析后调用（引擎不会替模型补全编号）。
+pub fn whole_id(id: &str, prompt: &str) -> Option<String> {
     if id.chars().count() < 8 || id.contains('"') || prompt.contains(&format!("\"{id}\"")) {
         return None;
     }

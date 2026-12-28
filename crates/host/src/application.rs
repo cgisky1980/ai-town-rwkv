@@ -53,6 +53,19 @@ pub struct Application {
     /// 内置模型的发布处：这个地址下有 manifest.json 和各版本的模型文件（见 builtin_store.rs）。
     #[serde(default = "builtin_source_default")]
     builtin_model_source: String,
+    /// JEV 决策头文件目录（仓库里的 config/jev/heads）。
+    #[serde(default = "jev_heads_default")]
+    pub jev_heads_path: String,
+    /// JEV 用的 RWKV 0.1B（决策头主干）与 1.5B（文字）模型所在目录；没写时看环境变量。
+    #[serde(default)]
+    pub jev_model_dir: Option<String>,
+    /// 内置 Ai00-X 引擎可选模型的目录（.gguf）；没写时看 AI_TOWN_AI00_MODEL_DIR，再不然用
+    /// ai00-engine 默认模型目录下的 shoumenchougou（原来 Ai00-X 客户端放 RWKV 模型的地方）。
+    #[serde(default)]
+    pub ai00_model_dir: Option<String>,
+    /// 玩法发言语音（Qwen3-TTS）的模型目录，里面有 gguf、mtmd 与 preset_speakers；没写时看环境变量。
+    #[serde(default)]
+    pub tts_model_dir: Option<String>,
     /// Agent 轨迹日志（agent_trace.rs）缺省记不记完整题面。仓库里的配置写着 true，开发和复盘时记；
     /// 打包时 scripts/app-bundle.mjs 去掉这一项，安装包缺省不记。玩家在设定里拨过就按拨的（preferences.json）。
     #[serde(default)]
@@ -89,6 +102,30 @@ pub const BUILTIN_SOURCE: &str =
 fn builtin_source_default() -> String {
     BUILTIN_SOURCE.into()
 }
+fn jev_heads_default() -> String {
+    "config/jev/heads".into()
+}
+/// ai00-engine 的默认模型目录（Windows 在 %LOCALAPPDATA%\ai00_engine\models，其它平台在
+/// ~/.local/share/ai00_engine/models）；原来 Ai00-X 客户端把 RWKV 模型放在它下面的 shoumenchougou。
+fn default_ai00_model_dir() -> PathBuf {
+    #[cfg(windows)]
+    let base = std::env::var_os("LOCALAPPDATA")
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .filter(|s| !s.is_empty())
+                .map(|home| PathBuf::from(home).join(".local/share"))
+        });
+    #[cfg(not(windows))]
+    let base = std::env::var_os("HOME")
+        .filter(|s| !s.is_empty())
+        .map(|home| PathBuf::from(home).join(".local/share"));
+    base.unwrap_or_default()
+        .join("ai00_engine")
+        .join("models")
+        .join("shoumenchougou")
+}
 
 impl Application {
     pub fn load() -> Result<Self, HostError> {
@@ -123,6 +160,44 @@ impl Application {
             .unwrap_or_else(|| self.builtin_model_source.clone())
             .trim_end_matches('/')
             .to_owned()
+    }
+
+    /// JEV 模型目录：AI_TOWN_JEV_MODEL_DIR 优先，其次配置文件；都没有时不提供 JEV 服务。
+    pub fn jev_model_dir(&self) -> Option<PathBuf> {
+        std::env::var_os("AI_TOWN_JEV_MODEL_DIR")
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| {
+                self.jev_model_dir
+                    .as_ref()
+                    .filter(|s| !s.is_empty())
+                    .map(PathBuf::from)
+            })
+    }
+
+    /// 内置 Ai00-X 引擎的模型目录：AI_TOWN_AI00_MODEL_DIR 优先，其次配置文件，再不然用
+    /// ai00-engine 默认模型目录下的 shoumenchougou。
+    pub fn ai00_model_dir(&self) -> PathBuf {
+        if let Some(dir) = std::env::var_os("AI_TOWN_AI00_MODEL_DIR").filter(|s| !s.is_empty()) {
+            return PathBuf::from(dir);
+        }
+        if let Some(dir) = self.ai00_model_dir.as_deref().filter(|s| !s.is_empty()) {
+            return PathBuf::from(dir);
+        }
+        default_ai00_model_dir()
+    }
+
+    /// 语音模型目录：AI_TOWN_TTS_MODEL_DIR 优先，其次配置文件；都没有时不提供语音合成。
+    pub fn tts_model_dir(&self) -> Option<PathBuf> {
+        std::env::var_os("AI_TOWN_TTS_MODEL_DIR")
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| {
+                self.tts_model_dir
+                    .as_ref()
+                    .filter(|s| !s.is_empty())
+                    .map(PathBuf::from)
+            })
     }
 }
 

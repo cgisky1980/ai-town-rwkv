@@ -7,6 +7,7 @@
   },
   "packageManager": "pnpm@10.34.5",
   "scripts": {
+    "engine": "node scripts/ai00-engine.mjs",
     "dev": "node scripts/start-client.mjs dev",
     "build": "corepack pnpm --filter town-2d build",
     "typecheck": "corepack pnpm -r typecheck",

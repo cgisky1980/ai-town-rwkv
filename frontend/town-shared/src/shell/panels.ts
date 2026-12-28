@@ -194,6 +194,7 @@ export function createPanels(input: ShellInputs) {
     world: worldSettings,
     send,
     townName: selectedMap.name,
+    townId: selectedMap.id,
     onOpen: () => avatar.stopMoving(),
   })
   worldSettings.setOpenTown(town.open)

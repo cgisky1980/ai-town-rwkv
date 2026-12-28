@@ -1,15 +1,13 @@
-//! 内置模型：游戏自己的小模型，选了就能用，不填地址和密钥。推理程序 llama.cpp 的 llama-server 随应用带，
-//! 模型文件 model.gguf 第一次用到时下载到用户数据目录（下载和更新见 builtin_store.rs）；村民第一次用到时
-//! 由世界进程在本机起服务，世界进程退出时服务跟着停。
+//! 内置模型：游戏自己的小模型，选了就能用，不填地址和密钥。推理程序用 Ai00-X Engine 的 ai00-engine，
+//! 随应用带；模型文件 model.gguf 第一次用到时下载到用户数据目录（下载和更新见 builtin_store.rs）；村民第一次
+//! 用到时由世界进程在本机起服务，世界进程退出时服务跟着停。
 //!
-//! 题面不交给 llama.cpp 的聊天模板：它会重排工具定义的键、改写小数，解析工具调用时要求必填参数在前、
-//! 默认一次只收一个调用，都和训练时不一样。题面和回复在 agent::builtin 按训练模板处理，这里只管
-//! 服务进程和本机的 /completion。
+//! 请求交给 ai00-engine 的 OpenAI 兼容 /v1/chat/completions：引擎按 GGUF 自带的 Qwen 模板把消息和工具渲染成
+//! 和训练时一致的题面（题面模板见 agent::builtin），回复是标准 OpenAI 格式，和在线模型走同一条解析。
 use crate::application::{self, Application};
 use agent::{
     builtin,
     completion::{self, ModelError},
-    conversation::Usage,
 };
 use serde_json::{json, Value};
 use std::{
@@ -29,14 +27,16 @@ pub const NAME: &str = "内置模型";
 /// 改得旧模型用不了、或者新模型离不开新游戏时加一。发布清单里每个版本都记着格式号，游戏只取自己这一号的。
 pub const FORMAT: u32 = 1;
 const SERVER: &str = if cfg!(windows) {
-    "llama-server.exe"
+    "ai00-engine.exe"
 } else {
-    "llama-server"
+    "ai00-engine"
 };
 pub(crate) const MODEL: &str = "model.gguf";
-/// 并行槽和村民请求的并发上限一致；上下文所有槽共用，一次请求最多 3.2 万 token。
+/// 引擎里的模型别名：请求里的 model 写它，/v1/models 也列它。
+const ALIAS: &str = "ai-town-villager";
+/// 并行槽和村民请求的并发上限一致；ai00-engine 每个槽各占一份上下文，一个请求最多 3.2 万 token。
 const SLOTS: &str = "4";
-const CONTEXT: &str = "131072";
+const CONTEXT: &str = "32768";
 /// 采样参数和训练后实跑评测时一致。
 const TEMPERATURE: f64 = 0.6;
 const TOP_P: f64 = 0.9;
@@ -48,7 +48,7 @@ const START_TIMEOUT: Duration = Duration::from_secs(120);
 /// 服务；服务自己退出时 sh 也退出，下一次请求重新起。后台命令的 stdin 会被换成 /dev/null，所以先存到 3 号。
 /// Windows 上没有 sh，服务放进一个作业，作业句柄一关就结束（process::end_with_handle）。
 #[cfg(not(windows))]
-const WATCH: &str = r#"exec 3<&0; "$@" 3<&- & pid=$!; (read -r _ <&3; kill $pid) & reader=$!; wait $pid; kill $reader 2>/dev/null"#;
+pub(crate) const WATCH: &str = r#"exec 3<&0; "$@" 3<&- & pid=$!; (read -r _ <&3; kill $pid) & reader=$!; wait $pid; kill $reader 2>/dev/null"#;
 #[cfg(target_os = "android")]
 const SHELL: &str = "/system/bin/sh";
 #[cfg(not(any(target_os = "android", windows)))]
@@ -144,9 +144,8 @@ impl Drop for Running {
 
 static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
 
-/// 一次补全：题面按训练模板渲染，送 /completion，生成的文字整理成 OpenAI 格式的回复。
+/// 一次补全：消息和工具原样送 /v1/chat/completions，题面由引擎按 GGUF 模板渲染，回复整理成标准格式。
 pub fn complete(body: &Value) -> Result<Value, ModelError> {
-    let prompt = builtin::prompt(body)?;
     let paths = PATHS
         .get()
         .ok_or_else(|| ModelError::NotSent(format!("这个版本没有带{NAME}")))?;
@@ -154,47 +153,50 @@ pub fn complete(body: &Value) -> Result<Value, ModelError> {
         return Err(ModelError::NotSent(format!("{NAME}还没下载好")));
     }
     let base = ensure(paths)?;
-    let request = json!({
-        "prompt": &prompt,
-        "n_predict": body["max_tokens"].as_u64().unwrap_or(2048),
-        "temperature": TEMPERATURE,
-        "top_p": TOP_P,
-        "top_k": TOP_K,
-        "stop": [builtin::STOP],
-        "cache_prompt": true,
-    });
-    let response: Value = match ureq::post(&format!("{base}/completion"))
+    // 采样参数和训练后实跑评测时一致；关掉思考，和训练模板里空的 <think> 块一致
+    let mut request = body.clone();
+    request["model"] = json!(ALIAS);
+    request["temperature"] = json!(TEMPERATURE);
+    request["top_p"] = json!(TOP_P);
+    request["top_k"] = json!(TOP_K);
+    request["reasoning_effort"] = json!("none");
+    let mut response: Value = match ureq::post(&format!("{base}/v1/chat/completions"))
         .timeout(Duration::from_secs(300))
         .send_json(request)
     {
         Ok(response) => response
             .into_json()
-            .map_err(|e| ModelError::Network(format!("读取内置模型的回复失败：{e}")))?,
+            .map_err(|e| ModelError::Network(format!("读取{NAME}的回复失败：{e}")))?,
         Err(ureq::Error::Status(code, response)) => {
             let detail = response.into_string().unwrap_or_default();
             return Err(completion::http_error(code, &detail));
         }
         Err(ureq::Error::Transport(e)) => {
             forget_if_stopped();
-            return Err(ModelError::Network(format!("内置模型没有响应：{e}")));
+            return Err(ModelError::Network(format!("{NAME}没有响应：{e}")));
         }
     };
-    let timings = &response["timings"];
-    let cached = timings["cache_n"].as_u64().unwrap_or(0);
-    let evaluated = timings["prompt_n"].as_u64().unwrap_or(0);
-    let usage = Usage {
-        input_tokens: cached + evaluated,
-        output_tokens: timings["predicted_n"].as_u64().unwrap_or(0),
-        cache_hit_tokens: cached,
-        cache_miss_tokens: evaluated,
-    };
-    Ok(builtin::chat_response(
-        &prompt,
-        &body["tools"],
-        response["content"].as_str().unwrap_or_default(),
-        response["stop_type"] == "limit",
-        usage,
-    ))
+    // 交谈编号只能照抄题面：模型只抄出中间一段时按题面补全（见 agent::builtin::whole_id）
+    if let Ok(prompt) = builtin::prompt(body) {
+        if let Some(calls) = response["choices"][0]["message"]["tool_calls"].as_array_mut() {
+            for call in calls {
+                let Some(raw) = call["function"]["arguments"].as_str() else {
+                    continue;
+                };
+                let Ok(mut arguments) = serde_json::from_str::<Value>(raw) else {
+                    continue;
+                };
+                let Some(Value::String(id)) = arguments.get("interaction_id").cloned() else {
+                    continue;
+                };
+                if let Some(whole) = builtin::whole_id(&id, &prompt) {
+                    arguments["interaction_id"] = Value::String(whole);
+                    call["function"]["arguments"] = Value::String(arguments.to_string());
+                }
+            }
+        }
+    }
+    Ok(response)
 }
 
 /// 服务在跑就用它，没起或已经退出就（重新）起一个。起服务时其他请求在锁上等着。
@@ -227,12 +229,36 @@ fn forget_if_stopped() {
     }
 }
 
+/// 起服务没成功的原因；`retry_cpu` 表示进程还没就绪就退出了，可能只是没有可用 GPU。
+struct SpawnFailure {
+    message: String,
+    retry_cpu: bool,
+}
+
 fn start(paths: &Paths) -> Result<Running, ModelError> {
     let fail = |message: String| ModelError::NotSent(format!("内置模型没能启动：{message}"));
+    match spawn(paths, true) {
+        Ok(server) => Ok(server),
+        // 没有可用 GPU 时引擎开不了 --gpu（--parallel 也要 --gpu）：退回 CPU 单请求再起一次
+        Err(gpu) if gpu.retry_cpu => spawn(paths, false).map_err(|cpu| {
+            fail(format!(
+                "{}；改用 CPU 模式也没起来：{}",
+                gpu.message, cpu.message
+            ))
+        }),
+        Err(gpu) => Err(fail(gpu.message)),
+    }
+}
+
+fn spawn(paths: &Paths, gpu: bool) -> Result<Running, SpawnFailure> {
+    let fail = |message: String| SpawnFailure {
+        message,
+        retry_cpu: false,
+    };
     let port = TcpListener::bind("127.0.0.1:0")
         .and_then(|listener| listener.local_addr())
-        .map_err(|e| fail(format!("找不到空闲端口：{e}")))?
-        .port();
+        .map(|addr| addr.port())
+        .map_err(|e| fail(format!("找不到空闲端口：{e}")))?;
     let logs = application::log_dir();
     let log_path = logs.join("builtin-model.log");
     let log = fs::create_dir_all(&logs)
@@ -248,30 +274,19 @@ fn start(paths: &Paths) -> Result<Running, ModelError> {
     #[cfg(windows)]
     let mut command = Command::new(&paths.server);
     command
-        .arg("-m")
+        .arg("serve")
+        .arg("--model")
         .arg(&paths.model)
-        .args(["--host", "127.0.0.1", "--port", &port.to_string()])
-        .args([
-            "-ngl",
-            "99",
-            "-c",
-            CONTEXT,
-            "-np",
-            SLOTS,
-            "-kvu",
-            "--no-webui",
-        ])
-        // 村民的题面开头都是同一段系统提示和工具定义，按默认门槛会挤进别人的槽位；这个模型的线性注意力
-        // 状态退不回中途，换了槽就得整段重读。门槛提高到 0.85，同一位村民才回到自己的槽位
-        .args(["--slot-prompt-similarity", "0.85"]);
-    // 手机只用 CPU：留两个核给系统和界面
-    if cfg!(target_os = "android") {
-        let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
-        command.args(["-t", &cores.saturating_sub(2).clamp(2, 4).to_string()]);
-    }
-    // Windows 不能替换或删除映射着的文件：不映射，载入后就不占着模型，新版下好时照样换得上
-    if cfg!(windows) {
-        command.arg("--no-mmap");
+        .arg("--alias")
+        .arg(ALIAS)
+        .arg("--addr")
+        .arg(format!("127.0.0.1:{port}"))
+        .args(["--ctx", CONTEXT, "--kv", "q8"])
+        // 不开思考：和训练模板里空的 <think> 块一致
+        .args(["--think", "false"])
+        .arg("--no-webui");
+    if gpu {
+        command.args(["--gpu", "--parallel", SLOTS]);
     }
     let mut child = crate::process::no_console(&mut command)
         .stdin(Stdio::piped())
@@ -299,7 +314,10 @@ fn start(paths: &Paths) -> Result<Running, ModelError> {
     let deadline = Instant::now() + START_TIMEOUT;
     while Instant::now() < deadline {
         if !matches!(server.child.try_wait(), Ok(None)) {
-            return Err(fail(format!("服务退出了，详情见 {}", log_path.display())));
+            return Err(SpawnFailure {
+                message: format!("服务退出了，详情见 {}", log_path.display()),
+                retry_cpu: gpu,
+            });
         }
         let health = ureq::get(&format!("{}/health", server.base))
             .timeout(Duration::from_secs(2))

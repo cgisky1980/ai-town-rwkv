@@ -178,6 +178,18 @@ function storedYaw() {
   }
 }
 
+/** 没有硬件加速时浏览器会退回 SwiftShader / WARP 之类的软件渲染器，阴影和后期会卡成幻灯片 */
+function isSoftwareRenderer(renderer: THREE.WebGLRenderer) {
+  const gl = renderer.getContext()
+  const info = gl.getExtension('WEBGL_debug_renderer_info')
+  const name = String(
+    (info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) ?? ''
+  )
+  return /swiftshader|llvmpipe|softpipe|software|basic render driver|microsoft basic|warp/i.test(
+    name
+  )
+}
+
 /** WebGL 渲染器：像素风不抗锯齿，开阴影和色调映射；画布垫在 SVG 下面 */
 function createRenderer(container: HTMLElement, svg: SVGSVGElement) {
   // HD-2D 的阴影和后期需要高性能 GPU；默认偏好可能让双显卡电脑选中核显。
@@ -401,6 +413,11 @@ export class HdScene {
   private overlay: PerfOverlay | null = null
   /** 此刻用的画质档 */
   private quality: Quality = 'high'
+  /** 浏览器没有硬件加速（SwiftShader 等软件渲染）：自动用低档、直接画场景、关阴影和后期 */
+  private readonly software: boolean
+  private softwareNoticed = false
+  /** 软件渲染的低档绕过 EffectComposer，直接 renderer.render */
+  private direct = false
   /** 失焦模糊的档（见 DEPTH_BLUR） */
   private depthBlur = storedDepthBlur()
   private frameBudget?: FrameBudget
@@ -540,6 +557,7 @@ export class HdScene {
     this.theme = theme
     this.looks = gameModeLooks(theme)
     this.renderer = createRenderer(container, svg)
+    this.software = isSoftwareRenderer(this.renderer)
     this.modeLayer.className = 'mode-layer'
     this.modeLayer.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden'
     container.append(this.modeLayer)
@@ -852,11 +870,12 @@ export class HdScene {
   private loop = (t: number) => {
     this.ticker = requestAnimationFrame(this.loop)
     const fast =
-      this.dirty ||
-      this.cameraMoving ||
-      this.focusMoving ||
-      this.roomsMoving ||
-      this.villagers.liveActive()
+      !this.software &&
+      (this.dirty ||
+        this.cameraMoving ||
+        this.focusMoving ||
+        this.roomsMoving ||
+        this.villagers.liveActive())
     if (fast ? t - this.lastDraw >= MOTION_MS : t - this.lastTick >= BEAT_MS) this.tick(t, fast)
   }
 
@@ -929,7 +948,8 @@ export class HdScene {
     this.syncView()
     this.updateShadow(t, forceShadow)
     this.dirty = false
-    this.composer.render()
+    if (this.direct) this.renderer.render(this.scene, this.camera)
+    else this.composer.render()
     this.drawn = true
   }
 
@@ -1088,17 +1108,45 @@ export class HdScene {
 
   setQualityChoice(choice: QualityChoice) {
     const auto = choice === 'auto' && !new URLSearchParams(location.search).has('replay')
-    this.frameBudget = auto ? new FrameBudget() : undefined
-    this.setQuality(effectiveQuality(choice))
+    this.frameBudget = auto && !this.software ? new FrameBudget() : undefined
+    this.setQuality(this.software && choice === 'auto' ? 'low' : effectiveQuality(choice))
+    if (auto && this.software && !this.softwareNoticed) {
+      this.softwareNoticed = true
+      // 构造完才接上 onNotice，等这一轮同步代码走完再提示
+      queueMicrotask(() =>
+        this.onNotice?.(
+          '浏览器没有开启硬件加速，已自动用「低」画质（关阴影和后期、降低分辨率）；在浏览器设置里开启硬件加速会更流畅'
+        )
+      )
+    }
   }
 
-  /** 画质：低档直接画场景，关掉泛光、景深、色差和颗粒；中档是两遍高斯的移轴模糊；
+  /** 画质：低档直接画场景，关掉阴影、泛光、景深、色差和颗粒；中档是两遍高斯的移轴模糊；
    *  高档以上换成散景景深、打开体积光和雾 */
   private setQuality(quality: Quality) {
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, pixelRatioCap(quality)))
-    this.composer.setPixelRatio(this.renderer.getPixelRatio())
     const low = quality === 'low',
       mid = quality === 'mid'
+    this.direct = this.software && low
+    const base = Math.min(devicePixelRatio, pixelRatioCap(quality))
+    // 软件渲染按像素数卡预算：再大的窗口也只画到约 50 万像素以内，避免 4K 屏上直接卡死
+    const pixelRatio = this.direct
+      ? Math.min(
+          base,
+          0.55,
+          900 / Math.max(this.container.clientWidth || 1280, this.container.clientHeight || 800)
+        )
+      : base
+    this.renderer.setPixelRatio(pixelRatio)
+    this.composer.setPixelRatio(pixelRatio)
+    // 低档不需要太阳阴影：软件渲染时 4096 阴影贴图每帧重画，比场景本身还慢
+    const castShadow = !low
+    if (this.sun.castShadow !== castShadow) {
+      this.sun.castShadow = castShadow
+      if (castShadow) {
+        this.shadowDirty = true
+        this.lastShadow = -Infinity
+      }
+    }
     this.bloom.enabled = !low
     // 倒影镜头和多重采样只在高档以上；中档海面只反射天色和日光路径。
     // 2 倍像素比的屏幕本身就够细，再开 4× 多重采样看不出差别、渲染目标却要多占几百兆，只在 1.5 倍以下开

@@ -6,6 +6,7 @@ mod agent_trace;
 mod avatar;
 mod commands;
 mod content;
+mod jev;
 mod network;
 mod persistence;
 mod population;

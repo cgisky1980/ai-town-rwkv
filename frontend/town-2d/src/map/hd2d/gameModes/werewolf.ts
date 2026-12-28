@@ -70,6 +70,12 @@ export class WerewolfLook implements GameModeLook {
     const s = this.seat(n)
     return s ? `${s.seat} 号 ${s.name}` : ''
   }
+  /** 卡片上正在显示的那句是谁说的（夜里是狼人频道最后一句）；座位高亮和语音都跟着这个人 */
+  private stageLine(v: WerewolfView) {
+    if (v.phase === 'night') return v.night?.wolf_lines?.at(-1)
+    if (['speech', 'vote', 'last_words', 'shot', 'dusk'].includes(v.phase)) return v.lines?.at(-1)
+    return undefined
+  }
   private roleIcon(role: WerewolfRole) {
     return this.hide ? null : pixelIcon(role)
   }
@@ -114,15 +120,18 @@ export class WerewolfLook implements GameModeLook {
     return box
   }
 
-  /** 左边的座位：号码、名字、身份、出局方式；轮到谁亮绿圈，投了票打勾 */
+  /** 左边的座位：号码、名字、身份、出局方式；正在显示/朗读的发言者亮绿圈，下一轮在想的浅圈加「正在想」，投了票打勾 */
   private seats(v: WerewolfView) {
     const box = el('div', '', 'ww-seats')
     const voted = new Set((v.ballots ?? []).map((b) => b.voter))
     const voting = v.phase === 'vote' && !v.revealed
+    const line = this.stageLine(v)
+    const speaker = line?.seat ?? v.turn
     for (const s of v.seats) {
       const row = el('div', '', 'ww-seat')
       if (s.out) row.classList.add('out')
-      if (v.turn === s.seat) row.classList.add('turn')
+      if (speaker === s.seat) row.classList.add('speaking')
+      else if (v.turn === s.seat) row.classList.add('turn')
       if (!this.hide && s.role === 'wolf') row.classList.add('wolf')
       row.append(el('i', String(s.seat)))
       const icon = this.roleIcon(s.role)
@@ -130,6 +139,7 @@ export class WerewolfLook implements GameModeLook {
       row.append(el('b', s.name))
       if (s.out) row.append(el('small', OUT[s.out]))
       else if (voting && voted.has(s.seat)) row.append(el('small', '已投', 'ok'))
+      else if (v.turn === s.seat && speaker !== s.seat) row.append(el('small', '正在想'))
       box.append(row)
     }
     const toggle = button(this.hide ? '显示身份' : '藏起身份', () => {
@@ -150,14 +160,8 @@ export class WerewolfLook implements GameModeLook {
    *  身份亮着时多一行「心里」：交这段话时写的打算。轮到的人还在想时，卡片最后一行写「X 正在想…」，
    *  和横幅的「轮到」对上；今天还没人开口时卡片只有这一行 */
   private stage(v: WerewolfView) {
-    let line: WerewolfLine | undefined
-    let channel = false
-    if (v.phase === 'night') {
-      line = v.night?.wolf_lines?.at(-1)
-      channel = true
-    } else if (['speech', 'vote', 'last_words', 'shot', 'dusk'].includes(v.phase)) {
-      line = v.lines?.at(-1)
-    }
+    const channel = v.phase === 'night'
+    const line: WerewolfLine | undefined = this.stageLine(v)
     const thinking =
       ['speech', 'last_words', 'shot'].includes(v.phase) || channel ? v.turn : undefined
     const next = thinking && thinking !== line?.seat ? thinking : undefined

@@ -15,11 +15,11 @@ export const qualityLabels: Record<QualityChoice, string> = {
   low: '低',
 }
 export const qualityNotes: Record<QualityChoice, string> = {
-  auto: '手机、平板从「中」开始，电脑从「高」开始。持续掉帧时自动降档',
+  auto: '手机、平板从「中」开始，电脑从「高」开始；浏览器未开硬件加速时从「低」开始。持续掉帧时自动降档',
   ultra: '给 Apple 芯片和独立显卡的电脑：体积光、倒影更细，散景采样加倍，草丛最密',
   high: '最高 2 倍分辨率：散景景深、体积光和晨雾、水面倒影、多重采样都开',
   mid: '最高 1.5 倍分辨率：两遍高斯的移轴模糊，海面只反射天色，草丛一半',
-  low: '1 倍分辨率：只留地面灯光、时段光色和像素采样，最省电',
+  low: '1 倍分辨率：只留地面灯光、时段光色和像素采样，关掉阴影和后期，最省电',
 }
 
 export function storedQuality(): QualityChoice {

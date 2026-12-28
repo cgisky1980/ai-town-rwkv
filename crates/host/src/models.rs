@@ -3,42 +3,71 @@
 //! 回读只给密钥掩码；存密钥前先读一遍磁盘上的，别处刚存的密钥不会被旧内容盖掉。
 //! 管理服务的几个请求、开着的各个小镇可能同时来存，存的时候锁着 providers.json 旁边的
 //! providers.json.lock，一个存完下一个再读再存。
-use crate::{application::Application, builtin, config, llm, HostError};
+use crate::{ai00, application::Application, builtin, config, jev, llm, HostError};
 use protocol::{ActiveModelChoice, ProviderConfigMsg, ProviderKeyMsg, ProviderView};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{fs::File, path::Path, time::Instant};
 
-/// 配置回读：密钥只给掩码。应用带着内置模型时排在最后（请人时先用玩家自己连的服务），
-/// 它不在配置文件里，也没有地址和密钥。
+/// 配置回读：密钥只给掩码。应用配好的本地模型（内置 Ai00-X 引擎、JEV 决策 + 1.5B、内置模型）排在最前
+/// （请人时先用本机自带的服务），它们不在配置文件里，也没有地址和密钥。
 pub fn views(
     file: &config::ProvidersFile,
     credentials: &config::Credentials,
     with_builtin: bool,
+    with_jev: bool,
+    ai00_models: Option<Vec<String>>,
 ) -> Vec<ProviderView> {
-    let builtin = with_builtin.then(|| ProviderView {
-        id: builtin::PROVIDER.into(),
-        name: builtin::NAME.into(),
-        base_url: String::new(),
-        key_mask: String::new(),
-        model: String::new(),
-    });
-    // 早先的安卓测试包把一条地址固定的 builtin 写进过配置：一律以应用自带的为准
-    file.providers
-        .iter()
-        .filter(|p| p.id != builtin::PROVIDER)
-        .map(|p| ProviderView {
-            id: p.id.clone(),
-            name: p.name.clone(),
-            base_url: p.base_url.clone(),
-            key_mask: credentials
-                .get(&p.id)
-                .map(|k| config::mask(k))
-                .unwrap_or_default(),
-            model: p.model.clone(),
-        })
-        .chain(builtin)
+    let local = [
+        ai00_models.map(|models| ProviderView {
+            id: ai00::PROVIDER.into(),
+            name: ai00::NAME.into(),
+            base_url: String::new(),
+            key_mask: String::new(),
+            model: ai00::default_model(&models),
+            models,
+        }),
+        with_jev.then(|| ProviderView {
+            id: jev::PROVIDER.into(),
+            name: jev::NAME.into(),
+            base_url: String::new(),
+            key_mask: String::new(),
+            model: jev::MODEL.into(),
+            models: Vec::new(),
+        }),
+        with_builtin.then(|| ProviderView {
+            id: builtin::PROVIDER.into(),
+            name: builtin::NAME.into(),
+            base_url: String::new(),
+            key_mask: String::new(),
+            model: String::new(),
+            models: Vec::new(),
+        }),
+    ]
+    .into_iter()
+    .flatten();
+    // 早先的安卓测试包把一条地址固定的 builtin 写进过配置；ai00-x 也以应用内置引擎为准：
+    // 一律以应用自带的为准
+    local
+        .chain(file.providers.iter().filter(|p| !is_local(&p.id)).map(|p| {
+            ProviderView {
+                id: p.id.clone(),
+                name: p.name.clone(),
+                base_url: p.base_url.clone(),
+                key_mask: credentials
+                    .get(&p.id)
+                    .map(|k| config::mask(k))
+                    .unwrap_or_default(),
+                model: p.model.clone(),
+                models: Vec::new(),
+            }
+        }))
         .collect()
+}
+
+/// 不在 providers.json 里、由应用自带的本地服务商
+pub fn is_local(id: &str) -> bool {
+    id == builtin::PROVIDER || id == jev::PROVIDER || id == ai00::PROVIDER
 }
 
 /// 写入服务商表与工具模型；keys 里空密钥表示删掉那个服务商的密钥。返回写好后的密钥表。
@@ -62,7 +91,7 @@ fn check_edit(
     fn targets(file: &config::ProvidersFile) -> std::collections::BTreeMap<&str, (&str, &str)> {
         file.providers
             .iter()
-            .filter(|p| p.id != builtin::PROVIDER)
+            .filter(|p| !is_local(&p.id))
             .map(|p| (p.id.as_str(), (p.base_url.as_str(), p.model.as_str())))
             .collect()
     }
@@ -218,16 +247,22 @@ fn parse<T: serde::de::DeserializeOwned>(body: &Value) -> Result<T, HostError> {
 /// { active, providers }，密钥只有掩码。
 pub fn read(app: &Application) -> Result<Value, HostError> {
     let (file, credentials) = load(&app.providers_path, &app.credentials_path)?;
-    let with_builtin = builtin::supported(app);
-    Ok(json!({ "active": file.active, "providers": views(&file, &credentials, with_builtin) }))
+    let views = views(
+        &file,
+        &credentials,
+        builtin::supported(app),
+        jev::supported(app),
+        ai00::supported(app).then(|| ai00::models_for(app)),
+    );
+    Ok(json!({ "active": file.active, "providers": views }))
 }
 
 /// 保存后回读。首页只能添加或修改服务商：删掉的话，用着它的村民就找不到模型了，
 /// 那要进小镇的设定里删，那里会先查哪些村民在用。
 pub fn write(app: &Application, body: &Value) -> Result<Value, HostError> {
     let mut request: SaveRequest = parse(body)?;
-    // 页面把回读到的整表带回来，内置模型也在里面；它不进配置文件
-    request.providers.retain(|p| p.id != builtin::PROVIDER);
+    // 页面把回读到的整表带回来，本地模型也在里面；它们不进配置文件
+    request.providers.retain(|p| !is_local(&p.id));
     if request
         .providers
         .iter()
@@ -238,9 +273,11 @@ pub fn write(app: &Application, body: &Value) -> Result<Value, HostError> {
     // 查有没有少带服务商和写入要在同一把锁里：查完之后小镇里刚添的服务商，也得算在里面
     let _guard = lock(&app.providers_path)?;
     let existing = config::load_providers(&app.providers_path)?;
-    if let Some(gone) = existing.providers.iter().find(|old| {
-        old.id != builtin::PROVIDER && !request.providers.iter().any(|p| p.id == old.id)
-    }) {
+    if let Some(gone) = existing
+        .providers
+        .iter()
+        .find(|old| !is_local(&old.id) && !request.providers.iter().any(|p| p.id == old.id))
+    {
         return Err(HostError::Rejected(format!(
             "这里不能删除模型服务「{}」，请进入小镇后在设定里删除",
             gone.name
@@ -259,16 +296,27 @@ pub fn write(app: &Application, body: &Value) -> Result<Value, HostError> {
         &file,
         request.keys,
     )?;
-    Ok(
-        json!({ "active": file.active, "providers": views(&file, &credentials, builtin::supported(app)) }),
-    )
+    let views = views(
+        &file,
+        &credentials,
+        builtin::supported(app),
+        jev::supported(app),
+        ai00::supported(app).then(|| ai00::models_for(app)),
+    );
+    Ok(json!({ "active": file.active, "providers": views }))
 }
 
 /// 连通测试：{ provider, ok, message, latency_ms }。
 pub fn check(app: &Application, body: &Value) -> Result<Value, HostError> {
+    // 管理服务进程里的连通测试也可能测内置 Ai00-X 引擎，先把推理程序和模型目录记下来
+    let _ = ai00::configure(app);
     let request: TestRequest = parse(body)?;
     let saved = config::load_credentials(&app.credentials_path)?;
     let outcome = test(&request.provider, request.model, request.api_key, &saved);
+    // 管理服务只做连通测试，用完就停掉内置引擎：它和世界进程各起一份会重复占显存
+    if request.provider.id == ai00::PROVIDER {
+        ai00::shutdown();
+    }
     Ok(json!({
         "provider": request.provider.id,
         "ok": outcome.ok,

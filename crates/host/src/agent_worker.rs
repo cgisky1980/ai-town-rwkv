@@ -81,17 +81,30 @@ impl WorkerPool {
 
 /// 发一次村民请求：正文与解析在 agent::completion，这里只走 HTTP。
 pub fn complete(target: &LlmTarget, request: &AgentRequest) -> Result<ModelReply, ModelError> {
-    let local_qwen =
+    // JEV 混合模型：0.1B 决策头选动作和参数，1.5B 写文字（crate::jev）。
+    if target.provider == crate::jev::PROVIDER {
+        return crate::jev::complete(request);
+    }
+    // 本地小模型走结构化 JSON 工具回复（agent::completion::local）：Ollama 的 Qwen3.5 和 Ai00-X Engine
+    // 里的 RWKV-7 / Qwen 都用这一条。ai00-engine 的 RWKV 聊天模板不返回 OpenAI tool_calls，用 JSON Schema
+    // 约束回复才能稳定拿到一次工具调用。
+    let local_ollama =
         target.provider == "ollama" && target.model.to_ascii_lowercase().starts_with("qwen3.5");
-    let mut body = if local_qwen {
-        completion::local_tool_request_body(request, &target.model)
+    let local = local_ollama || target.provider == crate::ai00::PROVIDER;
+    let mut body = if local {
+        // ai00-x 的 RWKV 不追加末尾临时 decision_state：多轮题面才能接上引擎的前缀缓存
+        completion::local_tool_request_body_with_state(
+            request,
+            &target.model,
+            target.provider != crate::ai00::PROVIDER,
+        )
     } else {
         completion::tool_request_body(request, &target.model)
     };
     // Qwen3.5 的聊天默认 presence_penalty=1.5 会惩罚反复使用同一字段与真实 ID。
     // 本地村民工具调用采用官方精确任务的采样设置；不改内置模型训练模板或其他服务商。
     // https://huggingface.co/Qwen/Qwen3.5-2B#best-practices
-    if local_qwen {
+    if local {
         body["temperature"] = json!(0.6);
         body["top_p"] = json!(0.95);
         body["presence_penalty"] = json!(0.0);
@@ -100,7 +113,7 @@ pub fn complete(target: &LlmTarget, request: &AgentRequest) -> Result<ModelReply
         body["reasoning_effort"] = json!("none");
     }
     let response = post_completion(target, &body)?;
-    if local_qwen {
+    if local {
         completion::parse_local_tool_reply(&response, request)
     } else {
         completion::parse_tool_reply(&response)

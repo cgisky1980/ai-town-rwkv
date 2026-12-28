@@ -31,3 +31,124 @@ body.replay-no-names [data-vid] .vwait {
 body.replay-no-bubbles .bubbles {
   display: none;
 }
+
+/* 回放页：正常界面 + 底部控制条；世界操作、开局提示和拍摄页的干净画面开关都收起来 */
+body.replay-viewer #speeds,
+body.replay-viewer #town-button,
+body.replay-viewer .map-hotbar,
+body.replay-viewer .coach,
+body.replay-viewer .pause-hint,
+body.replay-viewer .fast-hint,
+body.replay-viewer .model-wait,
+body.replay-viewer .town-notices,
+body.replay-viewer .map-toast,
+body.replay-viewer .place-hint,
+body.replay-viewer #world-mode,
+body.replay-viewer .hud-flags {
+  display: none !important;
+}
+/* 回放控制条固定在底部中间：事件动态抬到它上面，别被盖住 */
+body.replay-viewer #obs-view > #event-bar {
+  bottom: 76px;
+}
+/* 语音念完这一句后收起发言卡，下一句开口再出现；关掉语音时不加这个类 */
+body.replay-viewer.replay-speech-done .ww-stage,
+body.replay-viewer.replay-speech-done .sh-stage {
+  display: none !important;
+}
+.replay-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(880px, calc(100vw - 24px));
+  padding: 8px 12px;
+  border: 1px solid var(--line, #d8d4c8);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface, #fffdf7) 94%, transparent);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  color: var(--text, #2b2a25);
+  font-size: 13px;
+  backdrop-filter: blur(8px);
+}
+.replay-bar button,
+.replay-bar select {
+  min-height: 28px;
+  padding: 3px 10px;
+  border: 1px solid var(--line, #d8d4c8);
+  border-radius: 8px;
+  background: var(--surface, #fffdf7);
+  color: var(--text, #2b2a25);
+  font: inherit;
+  cursor: pointer;
+}
+.replay-bar button:hover,
+.replay-bar select:hover {
+  border-color: var(--text-3, #999);
+}
+.replay-back {
+  white-space: nowrap;
+}
+.replay-play {
+  min-width: 52px;
+  font-weight: 600;
+}
+.replay-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 88px;
+  line-height: 1.25;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.replay-clock {
+  font-weight: 600;
+}
+.replay-elapsed {
+  color: var(--text-2, #6f6b60);
+  font-size: 11px;
+}
+.replay-seek {
+  flex: 1 1 260px;
+  min-width: 120px;
+  height: 22px;
+  accent-color: var(--accent, #3f7a52);
+  cursor: pointer;
+}
+.replay-speed {
+  width: 58px;
+}
+.replay-voice {
+  white-space: nowrap;
+}
+.replay-status {
+  color: var(--text-2, #6f6b60);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.replay-reel {
+  max-width: 230px;
+}
+@media (max-width: 720px) {
+  body.replay-viewer #obs-view > #event-bar {
+    bottom: 132px;
+  }
+  .replay-bar {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+    padding: 6px 8px;
+  }
+  .replay-seek {
+    flex-basis: 100%;
+    order: 10;
+  }
+  .replay-reel {
+    max-width: 150px;
+  }
+}

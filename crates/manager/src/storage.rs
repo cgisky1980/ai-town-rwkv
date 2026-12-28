@@ -472,6 +472,8 @@ pub fn setup_config(root: &Path, app: &Path) -> Result<PathBuf, ApiError> {
         ("weather_rules_path", "config/weather_rules.json"),
         // 内置模型的推理程序随应用包放在这里，没带时设定里不出现
         ("builtin_model_path", "builtin-model"),
+        // JEV 决策头文件，随应用放在 config/jev/heads
+        ("jev_heads_path", "config/jev/heads"),
     ];
     for (field, fallback) in defaults {
         let relative = config[field].as_str().unwrap_or(fallback).to_owned();
@@ -480,6 +482,24 @@ pub fn setup_config(root: &Path, app: &Path) -> Result<PathBuf, ApiError> {
     // 模型文件不随应用带，下载到用户目录；电脑版和 mac 版共用一个数据目录，只下一份
     config["builtin_model_store"] =
         Value::from(root.join("builtin-model").to_string_lossy().into_owned());
+    // 玩法语音的模型目录：配置里写了就按应用目录转绝对路径，没写时看 AI_TOWN_TTS_MODEL_DIR
+    if let Some(dir) = config
+        .get("tts_model_dir")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+    {
+        config["tts_model_dir"] = Value::from(absolute(&dir));
+    }
+    // 内置 Ai00-X 引擎的模型目录：同样允许在应用配置里写相对应用目录的路径
+    if let Some(dir) = config
+        .get("ai00_model_dir")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+    {
+        config["ai00_model_dir"] = Value::from(absolute(&dir));
+    }
     let dest = root.join("config/application.json");
     write_json(&dest, &config)?;
     Ok(dest)

@@ -63,7 +63,7 @@ impl Manager {
         fs::write(app.join("config/application.json"), config.to_string()).unwrap();
         // 应用带着推理程序，设定里才有内置模型；这里只要文件在，不会真的启动它
         fs::create_dir_all(app.join("builtin-model")).unwrap();
-        let server = format!("llama-server{}", std::env::consts::EXE_SUFFIX);
+        let server = format!("ai00-engine{}", std::env::consts::EXE_SUFFIX);
         fs::write(app.join("builtin-model").join(server), "").unwrap();
         fs::write(web.join("index.html"), "<!doctype html>town").unwrap();
         fs::write(web.join("assets/app.js"), "void 0").unwrap();
@@ -185,6 +185,75 @@ fn town_api_needs_session_and_static_files_stay_in_web_dir() {
         "/config/application.json",
     ] {
         assert_eq!(manager.get(path, "").0, 404, "{path}");
+    }
+}
+
+#[test]
+fn recordings_api_lists_and_serves_only_recording_files() {
+    let manager = Manager::start("recordings");
+    let cookie = format!("Cookie: town_session={SECRET}\r\n");
+    let town = manager.dir.join("home/towns/default-town");
+    let reel = "20261227T120000Z";
+    let dir = town.join("recordings").join(reel);
+    fs::create_dir_all(&dir).unwrap();
+    let hash = "a".repeat(64);
+    let header = serde_json::json!({
+        "format": 3,
+        "id": reel,
+        "world_id": "world-1",
+        "map_hash": hash,
+        "started_at": 1,
+        "ended_at": 2,
+        "from_clock": "D1 07:00",
+        "to_clock": "D1 07:01",
+        "segments": 1,
+    });
+    fs::write(dir.join("header.json"), header.to_string()).unwrap();
+    fs::write(
+        dir.join("000.jsonl"),
+        "{\"t\":0,\"m\":{\"type\":\"event\",\"clock\":\"D1 07:00\",\"kind\":\"info\",\"text\":\"hi\"}}\n",
+    )
+    .unwrap();
+    fs::create_dir_all(town.join("recordings/maps")).unwrap();
+    fs::write(
+        town.join("recordings/maps").join(format!("{hash}.json.gz")),
+        b"gz",
+    )
+    .unwrap();
+    fs::write(town.join("secret.txt"), "secret").unwrap();
+
+    // 没有会话拿不到；有会话时列出卷、取 header、段文件和录像地图
+    assert_eq!(manager.get("/api/towns/default-town/recordings", "").0, 403);
+    let (status, body) = manager.get("/api/towns/default-town/recordings", &cookie);
+    assert_eq!(status, 200, "{body}");
+    assert!(body.contains(reel), "{body}");
+    let (status, body) = manager.get(
+        &format!("/api/towns/default-town/recordings/{reel}/header.json"),
+        &cookie,
+    );
+    assert_eq!(status, 200, "{body}");
+    assert!(body.contains("\"segments\":1"), "{body}");
+    let (status, body) = manager.get(
+        &format!("/api/towns/default-town/recordings/{reel}/000.jsonl"),
+        &cookie,
+    );
+    assert_eq!(status, 200, "{body}");
+    assert!(body.contains("\"type\":\"event\""), "{body}");
+    let (status, _) = manager.get(
+        &format!("/api/towns/default-town/recordings/maps/{hash}"),
+        &cookie,
+    );
+    assert_eq!(status, 200);
+
+    // 只能读 recordings 目录里认得的文件：目录外、别的名字和缺失的段都读不到
+    for path in [
+        "/api/towns/default-town/recordings/../secret.txt",
+        "/api/towns/default-town/recordings/%2e%2e/secret.txt",
+        "/api/towns/default-town/recordings/maps/..%2f..%2fsecret.txt",
+        "/api/towns/default-town/recordings/20261227T120000Z/secret.txt",
+        "/api/towns/default-town/recordings/20261227T120000Z/000.jsonl.gz",
+    ] {
+        assert!(matches!(manager.get(path, &cookie).0, 400 | 404), "{path}");
     }
 }
 

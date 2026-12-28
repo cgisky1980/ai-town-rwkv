@@ -13,7 +13,7 @@ const SHOWN = 4
 /** 点了「删除」以后这么久里再点一次才删 */
 const CONFIRM_MS = 4000
 
-export function createRecordingSection(world: WorldSettingsController) {
+export function createRecordingSection(world: WorldSettingsController, townId: string) {
   const root = el('section', '', 'town-section town-recording')
   const total = el('span', '', 'rec-total')
   const title = el('h3', '录像')
@@ -81,7 +81,19 @@ export function createRecordingSection(world: WorldSettingsController) {
     del.className = armed?.id === reel.id ? 'rec-del armed' : 'rec-del'
     del.disabled = live || !world.online() || world.saving()
     if (live) del.title = '正在录的这一卷删不了，先关掉录像'
-    item.append(what, size, del)
+    const watch = button(
+      '回放',
+      () => {
+        const url = new URL('./game.html', location.href)
+        url.searchParams.set('map', townId)
+        url.searchParams.set('replay', '1')
+        url.searchParams.set('reel', reel.id)
+        window.open(url.href, '_blank')
+      },
+      'rec-watch'
+    )
+    watch.title = '看这一卷回放（不开世界、不调模型）'
+    item.append(what, size, watch, del)
     return item
   }
 
@@ -97,8 +109,8 @@ export function createRecordingSection(world: WorldSettingsController) {
       : !input.checked
         ? '关着：现在发生的事不录'
         : live
-          ? '正在录：录下来的剧情可以事后重演，换角度拍成视频'
-          : '开着：世界运行时就录'
+          ? '正在录：点「回放」看录下的剧情，也能事后重演拍成视频'
+          : '开着：世界运行时就录，录下的卷可以点「回放」'
     const reels = recordings?.reels ?? []
     const sum = reels.reduce((n, r) => n + r.bytes, 0)
     total.textContent = reels.length ? `${reels.length} 卷 · 共 ${fileSize(sum)}` : ''

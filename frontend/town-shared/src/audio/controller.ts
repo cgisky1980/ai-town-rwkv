@@ -6,6 +6,7 @@ import { GAME_MODE_MUSIC, type GameModeMusic } from './gameModes'
 import { createMusicController } from './music'
 import { readSwitch, saveSwitch } from './preference'
 import { chooseMusic, isRainy, rosterMood, type MusicWorld, type OnceCell } from './scene'
+import { createVoiceController } from './voice'
 
 export type GameAudio = ReturnType<typeof createGameAudio>
 type RosterMsg = Extract<ServerMsg, { type: 'roster' }>
@@ -30,7 +31,9 @@ export const storyMusicPreference = {
 export function createGameAudio(
   musicButton: HTMLButtonElement,
   effectsButton: HTMLButtonElement,
-  world: MusicWorld = 'town'
+  speechButton: HTMLButtonElement | null,
+  world: MusicWorld = 'town',
+  options: { voiceUnlocked?: boolean } = {}
 ) {
   /** 还没放的「只放一首」→ 作废的时刻 */
   const once = new Map<OnceCell, number>()
@@ -40,6 +43,7 @@ export function createGameAudio(
     },
   })
   const effects = createEffectsController(effectsButton)
+  const speech = createVoiceController(speechButton, options.voiceUnlocked)
   let story = readSwitch(STORY_KEY)
   let clock = '12:00'
   let weather: WeatherKind | undefined
@@ -80,6 +84,13 @@ export function createGameAudio(
     /** 菜单与设定中心「声音与按键」页共用的开关 */
     music,
     effects: { enabled: effects.enabled, toggle: effects.toggle },
+    speech: {
+      enabled: speech.enabled,
+      toggle: speech.toggle,
+      reset: speech.reset,
+      active: speech.active,
+      waitingUnlock: speech.waitingUnlock,
+    },
     story: {
       enabled: () => story,
       toggle() {
@@ -110,6 +121,7 @@ export function createGameAudio(
       mode = view
       mood = rosterMood(residents)
       effects.updateEnvironment(clock, weather)
+      speech.roster(msg)
       resolve()
     },
     /** 世界日志里有人去世：剧情音乐开着时响短提示，再放一首哀悼（遇害放疑云） */
@@ -128,6 +140,7 @@ export function createGameAudio(
     dispose() {
       music.dispose()
       effects.dispose()
+      speech.dispose()
     },
   }
 }

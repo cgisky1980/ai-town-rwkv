@@ -1,4 +1,5 @@
 import type { MapDocument, MapEntry } from 'town-shared/mapDocument'
+import type { GameAudio } from 'town-shared/audio/controller'
 import type { ConnectionEvents, GameConnection } from 'town-shared/connection'
 import { startGameShell } from 'town-shared/gameShell'
 import { musicWorldOf } from 'town-shared/audio/scene'
@@ -13,6 +14,10 @@ export async function startGame(
   replay?: {
     document: MapDocument
     connection: (events: ConnectionEvents) => GameConnection
+    /** 回放页自动播放：语音不等玩家先点一下 */
+    voiceUnlocked?: boolean
+    /** 回放页拿到声音控制器，拖动进度条时清掉正在放和排队的语音 */
+    onAudio?: (audio: GameAudio) => void
   }
 ) {
   const doc = replay?.document ?? (await loadDocument(selectedMap.id, selectedMap.mapHash))
@@ -25,6 +30,8 @@ export async function startGame(
     musicWorld: musicWorldOf(data.theme.id, doc.generation?.spec?.settlement),
     connection: replay?.connection,
     worldview: doc.worldview,
+    voiceUnlocked: replay?.voiceUnlocked,
+    onAudio: replay?.onAudio,
   })
   window.addEventListener(
     'pagehide',

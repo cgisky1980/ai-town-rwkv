@@ -132,7 +132,7 @@ async function shoot(chrome, clip, from, ms, stem) {
     source: `try { localStorage.setItem('town-2d:hd-quality', 'high'); localStorage.setItem('town-2d:hd-blur', 'light') } catch {}`,
   })
   await send('Page.navigate', {
-    url: `${base}/game.html?map=${encodeURIComponent(list.town)}&replay=1`,
+    url: `${base}/game.html?map=${encodeURIComponent(list.town)}&replay=1&shoot=1`,
   })
   await until(() => evaluate('!!window.__replay'), '页面没有进入重演模式（前端是不是旧的？）')
   const start = Math.max(0, from - PREROLL_MS)

@@ -15,6 +15,9 @@ export interface ProviderPreset {
   quickModels?: string[]
 }
 
+/** 内置 Ai00-X 引擎：随应用带的 ai00-engine，按需启动；模型从模型目录里选 */
+export const AI00 = 'ai00-x'
+
 export const PRESETS: ProviderPreset[] = [
   {
     id: 'deepseek',
@@ -124,6 +127,29 @@ export const PRESETS: ProviderPreset[] = [
     defaultModel: '',
   },
   {
+    // 内置 Ai00-X 引擎：应用自带 ai00-engine，世界进程按需启动，不用外部 8080 服务；
+    // 服务端会按模型目录给出实际可选的模型清单（ProviderView.models），这里是没有清单时的兜底
+    id: AI00,
+    name: '内置 Ai00-X 引擎',
+    baseUrl: '',
+    needsKey: false,
+    models: [
+      'rwkv7-g1n-1.5b-Q4_K_M',
+      'rwkv7-g1n-7.2b-Q4_K_M',
+      'rwkv7-g1n-2.9b-Q4_K_M',
+      'rwkv7-g1d-0.4b-Q4_K_M',
+      'rwkv7-g1d-0.1b-Q4_K_M',
+      'rwkv7-g1n-7.2b-Q8_0',
+      'rwkv7-g1n-2.9b-Q8_0',
+      'rwkv7-g1n-1.5b-Q8_0',
+      'rwkv7-g1d-0.4b-Q8_0',
+      'rwkv7-g1d-0.1b-Q8_0',
+      'rwkv7-g1n-13.3b-Q4_K_M',
+      'rwkv7-g1n-13.3b-Q8_0',
+    ],
+    defaultModel: 'rwkv7-g1n-1.5b-Q4_K_M',
+  },
+  {
     id: 'custom',
     name: '自定义（OpenAI 兼容）',
     baseUrl: '',
@@ -139,6 +165,15 @@ export const PRESETS: ProviderPreset[] = [
     needsKey: false,
     models: ['小镇村民'],
     defaultModel: '小镇村民',
+  },
+  {
+    // JEV 决策头（RWKV 0.1B）+ RWKV 1.5B 写文字：本机运行，只给村民过日子用；配好模型目录和决策头时服务端才列进配置
+    id: 'jev',
+    name: 'JEV 决策 + RWKV 1.5B（本地）',
+    baseUrl: '',
+    needsKey: false,
+    models: ['小镇决策'],
+    defaultModel: '小镇决策',
   },
 ]
 
@@ -156,23 +191,37 @@ export function quickModelNames(provider: string, current?: string, saved?: stri
  *  再不然用预置的缺省；都没有为空串 */
 export function providerModel(
   id: string,
-  conf?: Pick<ProviderView, 'model'>,
+  conf?: Pick<ProviderView, 'model' | 'models'>,
   active?: ActiveModelChoice | null
 ): string {
-  return (
-    conf?.model ||
-    (active?.provider === id ? active.model : '') ||
-    PRESETS.find((p) => p.id === id)?.defaultModel ||
-    ''
-  )
+  if (conf?.model) return conf.model
+  if (active?.provider === id) return active.model
+  const preset = PRESETS.find((p) => p.id === id)
+  if (!preset) return ''
+  if (conf?.models?.length)
+    return conf.models.includes(preset.defaultModel) ? preset.defaultModel : conf.models[0]
+  return preset.defaultModel || ''
 }
 
-/** 模型名输入框的候选：这个服务记着的排最前，再列预置的 */
-export function modelCandidates(id: string, conf?: Pick<ProviderView, 'model'>): string[] {
+/** 模型选择框里一个服务列出的候选：服务端给了动态清单（内置 Ai00-X 引擎的 RWKV 模型）就全列出来，
+ *  当前模型排最前；其余服务沿用 quickModelNames（当前或默认/快捷模型） */
+export function choiceModels(
+  provider: Pick<ProviderView, 'id' | 'model' | 'models'>,
+  current?: string
+): string[] {
+  if (provider.models?.length)
+    return [...new Set([current, ...provider.models].filter((m): m is string => !!m))]
+  return quickModelNames(provider.id, current, provider.model)
+}
+
+/** 模型名输入框的候选：这个服务记着的排最前；本机服务有动态清单时用清单，否则列预置的 */
+export function modelCandidates(
+  id: string,
+  conf?: Pick<ProviderView, 'model' | 'models'>
+): string[] {
   const preset = PRESETS.find((p) => p.id === id)
-  return [...new Set([conf?.model, ...(preset?.models ?? [])])].filter(
-    (model): model is string => !!model
-  )
+  const listed = conf?.models?.length ? conf.models : (preset?.models ?? [])
+  return [...new Set([conf?.model, ...listed])].filter((model): model is string => !!model)
 }
 
 /** 服务端按整表保存：没改的服务原样写回去的那一行。记着的模型名要一起带上，不带就清掉了 */
@@ -182,6 +231,9 @@ export function providerRow(p: ProviderView): ProviderConfig {
 
 /** 内置模型：不用地址和密钥，只给村民过日子用，不写人设、不建镇 */
 export const BUILTIN = 'builtin'
+
+/** JEV 混合模型：本地决策头 + RWKV 1.5B，同样只给村民过日子用，不进「模型服务」表 */
+export const JEV = 'jev'
 
 /** 本机或局域网地址上的服务（Ollama、LM Studio 这类）不用密钥；和服务端的判断一致 */
 export function localEndpoint(url: string): boolean {

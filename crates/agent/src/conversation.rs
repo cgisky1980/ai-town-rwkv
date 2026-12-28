@@ -163,11 +163,22 @@ pub fn estimate_tokens(bytes: u64, bytes_per_token: f64) -> u64 {
 impl Usage {
     pub fn from_chat_completion(value: &Value) -> Option<Self> {
         let usage = value.get("usage")?;
+        let input_tokens = usage["prompt_tokens"].as_u64()?;
+        let output_tokens = usage["completion_tokens"].as_u64()?;
+        // DeepSeek 给命中、未命中两个字段；OpenAI 式的服务（含 ai00-engine）只在
+        // prompt_tokens_details.cached_tokens 给命中，未命中按输入减命中算。
+        let cached = usage["prompt_tokens_details"]["cached_tokens"]
+            .as_u64()
+            .unwrap_or(0);
+        let cache_hit_tokens = usage["prompt_cache_hit_tokens"].as_u64().unwrap_or(cached);
+        let cache_miss_tokens = usage["prompt_cache_miss_tokens"]
+            .as_u64()
+            .unwrap_or_else(|| input_tokens.saturating_sub(cache_hit_tokens));
         Some(Self {
-            input_tokens: usage["prompt_tokens"].as_u64()?,
-            output_tokens: usage["completion_tokens"].as_u64()?,
-            cache_hit_tokens: usage["prompt_cache_hit_tokens"].as_u64().unwrap_or(0),
-            cache_miss_tokens: usage["prompt_cache_miss_tokens"].as_u64().unwrap_or(0),
+            input_tokens,
+            output_tokens,
+            cache_hit_tokens,
+            cache_miss_tokens,
         })
     }
     pub fn total(&self) -> u64 {

@@ -1,6 +1,6 @@
 import type { ActiveModelChoice, ModelChoice, ProviderView, ServerMsg } from '../protocol'
 import { statusLine } from '../dom'
-import { BUILTIN, PRESETS, modelCandidates, needsKey, providerModel } from '../providers'
+import { AI00, BUILTIN, JEV, PRESETS, modelCandidates, needsKey, providerModel } from '../providers'
 import { displayClock } from '../format'
 import { $, htmlText } from '../settings/page'
 import { residentModelProblem } from './residentModelValidation'
@@ -80,8 +80,9 @@ export function createResidentModelPage(deps: CardPageDeps): TabPage {
     const chosen = !!provider.value
     model.disabled = !chosen
     model.placeholder = chosen ? '' : '先选服务'
-    // 内置模型没有要配置的
-    goto.hidden = !chosen || provider.value === BUILTIN
+    // 内置模型、JEV 和内置 Ai00-X 引擎没有要配置的
+    goto.hidden =
+      !chosen || provider.value === BUILTIN || provider.value === JEV || provider.value === AI00
     const conf = configured.find((item) => item.id === provider.value)
     const preset = presetOf(provider.value)
     providerState.textContent = !chosen
@@ -90,11 +91,15 @@ export function createResidentModelPage(deps: CardPageDeps): TabPage {
         : '还没有配置任何模型服务，先到右上角「设定 → 模型服务」配置。'
       : provider.value === BUILTIN
         ? '随游戏自带，在这台设备上运行，不用密钥也不花钱'
-        : conf?.key_mask
-          ? `这个服务已配置密钥 ${conf.key_mask}`
-          : preset && !needsKey(preset, conf?.base_url)
-            ? '本地服务，不需要密钥'
-            : '这个服务还没有配置密钥'
+        : provider.value === JEV
+          ? '本地运行：JEV 决策头做决定，RWKV 1.5B 写文字，不用密钥也不花钱'
+          : provider.value === AI00
+            ? '内置引擎：随应用自带、按需启动，不用密钥也不花钱；模型名可从候选里选'
+            : conf?.key_mask
+              ? `这个服务已配置密钥 ${conf.key_mask}`
+              : preset && !needsKey(preset, conf?.base_url)
+                ? '本地服务，不需要密钥'
+                : '这个服务还没有配置密钥'
   }
 
   function renderCurrent() {

@@ -2,7 +2,7 @@
 // 地图页 ⇄ 设定中心视图切换（进入设定暂停模拟，返回恢复进入前速度）。
 // 静态图集先画（ws 断了图也在），Roster 流驱动活物层与各面板；人物身份只来自服务器名册。
 import './style.css'
-import { createGameAudio } from './audio/controller'
+import { createGameAudio, type GameAudio } from './audio/controller'
 import { createMusicPlayer } from './audio/player'
 import type { MusicWorld } from './audio/scene'
 import { createConnection, type ConnectionEvents, type GameConnection } from './connection'
@@ -39,6 +39,10 @@ export function startGameShell(
     musicWorld?: MusicWorld
     connection?: (events: ConnectionEvents) => GameConnection
     worldview?: string
+    /** 回放页自动播放：语音不等玩家先点一下（浏览器拦下时仍会等手势） */
+    voiceUnlocked?: boolean
+    /** 回放页拖动进度条时要清掉语音队列 */
+    onAudio?: (audio: GameAudio) => void
   } = {}
 ) {
   // 界面类型只在这里定一次，作为参数交给各面板
@@ -54,8 +58,11 @@ export function startGameShell(
   const audio = createGameAudio(
     query<HTMLButtonElement>(document, '#music-toggle'),
     query<HTMLButtonElement>(document, '#effects-toggle'),
-    options.musicWorld
+    query<HTMLButtonElement>(document, '#speech-toggle'),
+    options.musicWorld,
+    { voiceUnlocked: options.voiceUnlocked }
   )
+  options.onAudio?.(audio)
   const localeName = (id: string) =>
     topology.locales.find((l) => l.id === id)?.name ??
     // 落脚点 ID（place_arrival_*）经处所的 arrival_station 反查中文名

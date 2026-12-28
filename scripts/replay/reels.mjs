@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import { dataRoot } from '../data-root.mjs'
-import { FORMATS, createRosterState, messages, parseSegment, segmentFiles } from './reel.mjs'
+import { createRosterState, messages, parseHeader, parseSegment, segmentFiles } from './reel.mjs'
 
 /** 小镇目录：AI_TOWN_HOME（或系统默认的数据目录）下的 towns/<小镇> */
 export function townDir(town) {
@@ -22,9 +22,7 @@ export function townName(town) {
   }
 }
 
-const isTimestamp = (value) => Number.isSafeInteger(value) && value >= 0
-
-/** 列卷和点名读卷共用同一份检查。字段和缺省值见 host 的 recording::Header。 */
+/** 列卷和点名读卷共用同一份检查（解析与校验在 reel.mjs 的 parseHeader）。 */
 function readReelInfo(root, id) {
   if (typeof id !== 'string' || id === 'maps' || !/^[a-zA-Z0-9-]+$/.test(id))
     throw Error(`录像编号不对：${id}`)
@@ -38,25 +36,7 @@ function readReelInfo(root, id) {
   } catch (error) {
     throw Error(`录像 ${id} 的 header.json 读取失败：${error.message}`, { cause: error })
   }
-  const invalid = (field) => Error(`录像 ${id} 的 header.json 缺少 ${field} 或该字段无效`)
-  if (typeof header?.id !== 'string') throw invalid('id')
-  if (header.id !== id) throw Error(`录像 ${id} 的 header.json 中 id 与目录名不符`)
-  if (!Number.isInteger(header.format)) throw invalid('format')
-  if (!FORMATS.includes(header.format))
-    throw Error(`录像格式 ${header.format} 读不了（卷 ${id}，只认 ${FORMATS.join('、')}）`)
-  if (!isTimestamp(header.started_at)) throw invalid('started_at')
-  if (!Number.isInteger(header.segments) || header.segments < 1 || header.segments > 0xffffffff)
-    throw invalid('segments')
-  if (header.ended_at != null && !isTimestamp(header.ended_at)) throw invalid('ended_at')
-  if (header.town_id != null && typeof header.town_id !== 'string') throw invalid('town_id')
-  header = { from_clock: '', to_clock: '', ...header }
-  for (const field of ['world_id', 'map_hash', 'from_clock', 'to_clock']) {
-    if (typeof header[field] !== 'string') throw invalid(field)
-  }
-  for (const field of ['from_minutes', 'to_minutes']) {
-    if (header[field] != null && !Number.isFinite(header[field])) throw invalid(field)
-  }
-  return { id, header }
+  return { id, header: parseHeader(id, header) }
 }
 
 /** 录下的几卷，新的在前：{ id, header } */

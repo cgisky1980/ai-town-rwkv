@@ -36,10 +36,12 @@ if (!id) location.replace(new URL('./', location.href))
 else {
   try {
     if (query.has('replay')) {
-      // 重演录像拍素材：不开世界，等拍摄脚本递进来地图和录像（scripts/replay/shoot.mjs）
-      $('game-loading-message').textContent = '正在等录像'
+      // 重演录像：不开世界。带 shoot=1 时等拍摄脚本递进来地图和录像（scripts/replay/shoot.mjs），
+      // 否则从管理服务读录像，在页面里直接回放（世界观 → 规则 → 录像 → 回放）
+      const shoot = query.has('shoot')
+      $('game-loading-message').textContent = shoot ? '正在等录像' : '正在读取录像'
       const { startReplay } = await import('./replay/boot')
-      await startReplay(id)
+      await startReplay(id, shoot ? {} : { viewer: { reel: query.get('reel') ?? undefined } })
     } else {
       $('game-loading-message').textContent = '正在连接世界并准备画面'
       const [entry, { startGame }] = await Promise.all([openMap(id), import('./main')])

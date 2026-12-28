@@ -18,7 +18,13 @@ export function stageAppBundle(dest) {
     recursive: true,
     filter: (src) => path.basename(src) !== 'build-source.json',
   })
-  for (const dir of ['data/maps', 'data/props', 'data/scene-assets', 'config/resident-library'])
+  for (const dir of [
+    'data/maps',
+    'data/props',
+    'data/scene-assets',
+    'config/resident-library',
+    'config/jev',
+  ])
     fs.cpSync(path.join(root, dir), path.join(dest, 'app', dir), { recursive: true })
   for (const file of [
     'config/needs_rules.json',

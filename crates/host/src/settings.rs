@@ -5,7 +5,9 @@ use crate::{
     network::{send_to, Clients},
     runtime::{error_msg, Outcome, Runtime},
 };
-use host::{application::Application, builtin, config, llm::LlmTarget, models, HostError};
+use host::{
+    ai00, application::Application, builtin, config, jev, llm::LlmTarget, models, HostError,
+};
 use kernel::{default_tuning, needs::NeedValues};
 use protocol::{
     ActiveModelChoice, AgentLimits, BodyValues, ModelChoice, NotebookDetailQuery, NotebookQuery,
@@ -20,6 +22,10 @@ pub(crate) struct Settings {
     credentials_path: String,
     /// 应用带着内置模型的推理程序。
     builtin: bool,
+    /// 应用配好了 JEV 决策头与本地模型目录。
+    jev: bool,
+    /// 应用带着内置 Ai00-X 引擎。
+    ai00: bool,
     preferences_path: String,
     /// 轨迹日志记不记完整题面：这台设备拨过就按拨的（preferences.json），没拨过按应用配置的缺省。
     trace_full_prompts: bool,
@@ -47,6 +53,18 @@ impl Settings {
         if model.provider == builtin::PROVIDER && self.builtin {
             return Ok(());
         }
+        if model.provider == jev::PROVIDER && self.jev {
+            return Ok(());
+        }
+        if model.provider == ai00::PROVIDER {
+            if !self.ai00 {
+                return Err(format!("这个版本没有带{}", ai00::NAME));
+            }
+            if !ai00::models().iter().any(|m| m == &model.model) {
+                return Err(format!("{}里没有模型「{}」", ai00::NAME, model.model));
+            }
+            return Ok(());
+        }
         if !self
             .providers
             .providers
@@ -72,6 +90,28 @@ impl Settings {
                 ));
             }
             return (!builtin::ready()).then(|| format!("{}还没下载好", builtin::NAME));
+        }
+        if choice.provider == jev::PROVIDER {
+            if !self.jev {
+                return Some(format!("这个版本没有配置{}，到设定里换一个模型", jev::NAME));
+            }
+            return (!jev::ready()).then(|| format!("{}的模型文件不存在", jev::NAME));
+        }
+        if choice.provider == ai00::PROVIDER {
+            if !self.ai00 {
+                return Some(format!("这个版本没有带{}，到设定里换一个模型", ai00::NAME));
+            }
+            let models = ai00::models();
+            if models.is_empty() {
+                return Some(format!("{}还没有模型，把 .gguf 放进模型目录", ai00::NAME));
+            }
+            return (!models.iter().any(|m| m == &choice.model)).then(|| {
+                format!(
+                    "{}里没有模型「{}」，到设定里换一个",
+                    ai00::NAME,
+                    choice.model
+                )
+            });
         }
         let Some(entry) = self
             .providers
@@ -107,6 +147,22 @@ impl Settings {
                 api_key: None,
             });
         }
+        if choice.provider == jev::PROVIDER {
+            return self.jev.then(|| LlmTarget {
+                provider: choice.provider.clone(),
+                model: choice.model.clone(),
+                base_url: String::new(),
+                api_key: None,
+            });
+        }
+        if choice.provider == ai00::PROVIDER {
+            return self.ai00.then(|| LlmTarget {
+                provider: choice.provider.clone(),
+                model: choice.model.clone(),
+                base_url: String::new(),
+                api_key: None,
+            });
+        }
         LlmTarget::configured(
             &self.providers,
             &self.credentials,
@@ -115,10 +171,28 @@ impl Settings {
         )
     }
 
+    /// 小镇默认模型的目标（含内置 Ai00-X / 内置模型 / JEV 这些不进 providers.json 的服务）。
+    pub(crate) fn default_target(&self) -> LlmTarget {
+        let Some(active) = &self.providers.active else {
+            return LlmTarget::default();
+        };
+        self.target(&ModelChoice {
+            provider: active.provider.clone(),
+            model: active.model.clone(),
+        })
+        .unwrap_or_default()
+    }
+
     /// 服务的显示名；配置里没写名字时用编号。
     pub(crate) fn provider_name(&self, id: &str) -> String {
         if id == builtin::PROVIDER {
             return builtin::NAME.into();
+        }
+        if id == jev::PROVIDER {
+            return jev::NAME.into();
+        }
+        if id == ai00::PROVIDER {
+            return ai00::NAME.into();
         }
         self.providers
             .providers
@@ -141,6 +215,8 @@ impl Settings {
             providers_path: app.providers_path.clone(),
             credentials_path: app.credentials_path.clone(),
             builtin: builtin::configure(app),
+            jev: jev::configure(app),
+            ai00: ai00::configure(app),
             preferences_path,
             trace_full_prompts: preferences
                 .trace_full_prompts
@@ -345,6 +421,8 @@ impl Runtime {
                 &self.settings.providers,
                 &self.settings.credentials,
                 self.settings.builtin,
+                self.settings.jev,
+                self.settings.ai00.then(ai00::models),
             ),
             builtin_stale: builtin::stale(),
         }
@@ -362,8 +440,7 @@ impl Runtime {
         if let Err(error) = self.settings.reload() {
             return Outcome::reply(error_msg(error.to_string()));
         }
-        self.driver
-            .set_target(&self.settings.providers, &self.settings.credentials);
+        self.driver.set_target(self.settings.default_target());
         Outcome::reply(self.model_config_msg())
     }
 
@@ -408,14 +485,20 @@ impl Runtime {
         mut providers: Vec<ProviderConfigMsg>,
         keys: Vec<ProviderKeyMsg>,
     ) -> Outcome {
-        // 页面把回读到的整表带回来，内置模型也在里面；它不进配置文件，也删不掉
-        providers.retain(|provider| provider.id != builtin::PROVIDER);
+        // 页面把回读到的整表带回来，本地模型也在里面；它们不进配置文件，也删不掉
+        providers.retain(|provider| !models::is_local(&provider.id));
         let mut provider_ids: BTreeSet<_> = providers
             .iter()
             .map(|provider| provider.id.as_str())
             .collect();
         if self.settings.builtin {
             provider_ids.insert(builtin::PROVIDER);
+        }
+        if self.settings.jev {
+            provider_ids.insert(jev::PROVIDER);
+        }
+        if self.settings.ai00 {
+            provider_ids.insert(ai00::PROVIDER);
         }
         let affected: Vec<_> = self
             .population
@@ -437,8 +520,7 @@ impl Runtime {
         let file = config::ProvidersFile { active, providers };
         match self.settings.save_models(file, keys) {
             Ok(()) => {
-                self.driver
-                    .set_target(&self.settings.providers, &self.settings.credentials);
+                self.driver.set_target(self.settings.default_target());
                 Outcome::reply(config_saved(request_id, Ok(()), "配置已保存"))
                     .and_all(self.model_config_msg())
                     .and_all(self.world_settings_msg())

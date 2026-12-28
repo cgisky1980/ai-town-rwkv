@@ -660,6 +660,16 @@ fn decision_state(request: &AgentRequest) -> Option<Value> {
 /// 所有轮次保留原工具能力，基础动作和聊天操作拆成精确分支；不发送原生 tools，
 /// 避免本地模板再次重排参数层级。每轮一个调用，批量身体动作仍放在 advanced_actions 中。
 pub fn local_tool_request_body(request: &AgentRequest, model: &str) -> Value {
+    local_tool_request_body_with_state(request, model, true)
+}
+
+/// `with_state` 为 false 时不追加末尾的临时 `decision_state` 消息：ai00-x 的 RWKV 用引擎的多轮前缀缓存，
+/// 末尾每轮变化的临时消息会让下一轮题面接不上上一轮缓存（历史消息本身已带完整观察）。
+pub fn local_tool_request_body_with_state(
+    request: &AgentRequest,
+    model: &str,
+    with_state: bool,
+) -> Value {
     let tools = local_tools(request);
     let guide = guidance(request, &tools);
     let mut messages = wire_history(request);
@@ -673,8 +683,11 @@ pub fn local_tool_request_body(request: &AgentRequest, model: &str) -> Value {
     } else {
         messages.insert(0, json!({"role":"system","content":guide}));
     }
-    if let Some(state) = decision_state(request) {
-        messages.push(json!({"role":"user","content":json!({"decision_state":state}).to_string()}));
+    if with_state {
+        if let Some(state) = decision_state(request) {
+            messages
+                .push(json!({"role":"user","content":json!({"decision_state":state}).to_string()}));
+        }
     }
     let variants: Vec<Value> = tools
         .iter()

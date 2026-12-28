@@ -14,7 +14,6 @@ use agent::{
 use host::{
     agent_trace::{self, TraceLog},
     agent_worker::{AgentSave, Work, WorkerPool},
-    config,
     llm::LlmTarget,
     population::Population,
     world_settings::instructions,
@@ -53,7 +52,7 @@ impl ResidentDriver {
                 },
                 Some(*delay),
             ),
-            Mode::Llm => (target(&settings.providers, &settings.credentials), None),
+            Mode::Llm => (settings.default_target(), None),
         };
         let trace = TraceLog::open(
             host::application::log_dir(),
@@ -273,12 +272,8 @@ impl ResidentDriver {
             .register(world, id, &instructions(persona, common))?)
     }
     /// 设置页面换模型后立即生效，已在途的请求仍用旧目标。
-    pub fn set_target(
-        &mut self,
-        providers: &config::ProvidersFile,
-        credentials: &config::Credentials,
-    ) {
-        self.target = target(providers, credentials);
+    pub fn set_target(&mut self, target: LlmTarget) {
+        self.target = target;
     }
     pub fn flush_trace(&mut self) -> Result<(), HostError> {
         self.flush_trace_with_targets(&BTreeMap::new())
@@ -304,11 +299,6 @@ impl ResidentDriver {
             })
             .map_err(|e| HostError::Io(format!("{e}；轨迹日志先不写了")))
     }
-}
-
-/// 设定中心选的小镇工具模型；没选时是空目标，调用时报未配置端点。
-fn target(providers: &config::ProvidersFile, credentials: &config::Credentials) -> LlmTarget {
-    LlmTarget::active(providers, credentials).unwrap_or_default()
 }
 
 /// 村民自己绑定的模型。不静默改用默认模型：用不了的村民每拍由 `missing_models` 停在等模型上，

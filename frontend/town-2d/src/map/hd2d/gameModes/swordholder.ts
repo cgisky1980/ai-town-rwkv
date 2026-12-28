@@ -98,6 +98,11 @@ export class SwordholderLook implements GameModeLook {
   private name(n: number | undefined) {
     return this.seat(n)?.name ?? ''
   }
+  /** 卡片上正在显示的那句是谁说的；座位高亮和语音都跟着这个人 */
+  private stageLine(v: SwordholderView) {
+    if (['waiting', 'day', 'gather', 'attack'].includes(v.phase)) return undefined
+    return v.lines?.at(-1)
+  }
   /** 身份：交接完成后握着开关的人写「执剑人」，原来的执剑人写「前任执剑人」 */
   private roleOf(v: SwordholderView, s: SwordholderSeat) {
     const handed = v.swordholder !== 1
@@ -141,7 +146,7 @@ export class SwordholderLook implements GameModeLook {
     const voters = v.seats.filter((s) => s.role === 'voter' && !s.gone).length
     let sub = ''
     if (alarm) sub = `天线被毁前 ${countdown(v.left ?? 0)}`
-    else if (v.phase === 'speech' && v.turn) sub = `正在说：${this.name(v.turn)}`
+    else if (v.phase === 'speech' && v.turn) sub = `轮到：${this.name(v.turn)}`
     else if (v.phase === 'vote') sub = `已投 ${v.ballots?.length ?? 0}/${voters}`
     else if (v.phase === 'tiebreak' && v.turn) sub = `${this.name(v.turn)} 在指定`
     else if (v.phase === 'interval')
@@ -155,15 +160,18 @@ export class SwordholderLook implements GameModeLook {
     return box
   }
 
-  /** 左边的名单：头像、名字、身份；轮到谁亮绿圈，握着开关的人带剑，投了票打勾 */
+  /** 左边的名单：头像、名字、身份；正在显示/朗读的发言者亮绿圈，下一轮在想的浅圈加「正在想」，握着开关的人带剑，投了票打勾 */
   private seats(v: SwordholderView) {
     const box = el('div', '', 'sh-seats')
     const voted = new Set((v.ballots ?? []).map((b) => b.voter))
     const voting = v.phase === 'vote' && !v.revealed
+    const line = this.stageLine(v)
+    const speaker = line?.seat ?? v.turn
     for (const s of v.seats) {
       const row = el('div', '', 'sh-seat')
       if (s.gone) row.classList.add('gone')
-      if (v.turn === s.seat) row.classList.add('turn')
+      if (speaker === s.seat) row.classList.add('speaking')
+      else if (v.turn === s.seat) row.classList.add('turn')
       if (s.seat === v.swordholder) row.classList.add('holding')
       const face = residentPortrait(s.id, s.name)
       face.classList.add('sh-face')
@@ -172,6 +180,7 @@ export class SwordholderLook implements GameModeLook {
       else if (s.seat === v.swordholder) row.append(swordholderIcon('sword'))
       else if (voting && voted.has(s.seat)) row.append(el('i', '已投', 'sh-state ok'))
       else if (v.elected === s.seat) row.append(el('i', '当选', 'sh-state ok'))
+      else if (v.turn === s.seat && speaker !== s.seat) row.append(el('i', '正在想', 'sh-state'))
       box.append(row)
     }
     return box
@@ -179,7 +188,7 @@ export class SwordholderLook implements GameModeLook {
 
   /** 底下的卡片：最后说的那段话和心里；轮到的人还在想时最后一行写「X 正在想…」 */
   private stage(v: SwordholderView) {
-    const line: SwordholderLine | undefined = v.lines?.at(-1)
+    const line: SwordholderLine | undefined = this.stageLine(v)
     const speaking = ['speech', 'tiebreak', 'handover', 'aftermath'].includes(v.phase)
     const next = speaking && v.turn && v.turn !== line?.seat ? v.turn : undefined
     if (!line && !next) return null

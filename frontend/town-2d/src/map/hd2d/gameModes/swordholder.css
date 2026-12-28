@@ -4,7 +4,6 @@
 .sh-hud {
   position: absolute;
   inset: 0;
-  z-index: 6;
   pointer-events: none;
   font-family: var(--font-ui);
   color: var(--text);
@@ -69,6 +68,7 @@
 .sh-banner {
   top: 14px;
   left: 50%;
+  z-index: 6;
   transform: translateX(-50%);
   display: flex;
   align-items: center;
@@ -103,6 +103,7 @@
 .sh-seats {
   left: 14px;
   top: 50%;
+  z-index: 6;
   transform: translateY(-50%);
   display: flex;
   flex-direction: column;
@@ -119,9 +120,13 @@
   border-radius: var(--r-s);
   font-size: 13px;
 }
-.sh-seat.turn {
+/* 正在显示/朗读的那句是谁说的亮绿圈；轮到下一轮还在想的人只描一圈浅边 */
+.sh-seat.speaking {
   background: var(--ok-soft);
   box-shadow: inset 0 0 0 2px var(--ok);
+}
+.sh-seat.turn {
+  box-shadow: inset 0 0 0 1px var(--ok);
 }
 .sh-seat.gone {
   opacity: 0.45;
@@ -147,6 +152,8 @@
 .sh-stage {
   left: 50%;
   bottom: 96px;
+  /* 发言卡盖在事件动态、回放控制条和普通浮层之上，只让菜单/对话框压在它上面 */
+  z-index: 90;
   transform: translateX(-50%);
   width: min(720px, calc(100% - 580px));
   min-width: 320px;
@@ -264,6 +271,7 @@ body.replay-clean .sh-stage {
 .sh-board {
   right: 14px;
   top: 70px;
+  z-index: 6;
   width: 272px;
   max-height: calc(100% - 200px);
   overflow: hidden;
@@ -327,6 +335,7 @@ body.replay-clean .sh-stage {
 .sh-ending {
   top: 70px;
   right: 14px;
+  z-index: 6;
   display: grid;
   justify-items: center;
   gap: 6px;

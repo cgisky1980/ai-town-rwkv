@@ -6,6 +6,7 @@
 // 「设定」上也亮小绿点。
 import { effectsPreference } from 'town-shared/audio/effects'
 import { storyMusicPreference } from 'town-shared/audio/controller'
+import { voicePreference } from 'town-shared/audio/voice'
 import type { MusicControls } from 'town-shared/audio/music'
 import { button, el, query } from 'town-shared/dom'
 import { errorText } from 'town-shared/format'
@@ -36,7 +37,7 @@ import {
 } from 'town-shared/models/builtin'
 import { createBuiltinRows } from 'town-shared/models/builtinRows'
 import { onBack } from 'town-shared/platform'
-import { BUILTIN, PRESETS, providerRow, quickModelNames } from 'town-shared/providers'
+import { AI00, BUILTIN, JEV, PRESETS, choiceModels, providerRow } from 'town-shared/providers'
 import type { ModelChoice } from 'town-shared/protocol'
 import { settingRow } from 'town-shared/settings/controls'
 import { createDisplayPage } from 'town-shared/settings/display'
@@ -188,6 +189,7 @@ export function installHomeSettings(deps: { music: MusicControls }) {
     music: deps.music,
     story: storyMusicPreference,
     effects: effectsPreference,
+    speech: voicePreference,
   })
   const display = createDisplayPage(undefined, false)
   const body = el('div', '', 'hs-body')
@@ -220,7 +222,20 @@ export function installHomeSettings(deps: { music: MusicControls }) {
   function renderSettings() {
     const config = transport.config()
     const presets = QUICK.map((id) => PRESETS.find((p) => p.id === id)!)
+    // 内置服务默认就在：内置 Ai00-X 引擎和 JEV 不用连接也不用勾选
+    const builtins = [AI00, JEV].flatMap((id) => {
+      const conf = config?.providers.find((p) => p.id === id)
+      if (!conf) return []
+      return [
+        settingRow(
+          conf.name,
+          id === AI00 ? `内置 · ${conf.models?.length ?? 0} 个模型` : '内置 · 默认可用，不用配置',
+          el('span')
+        ),
+      ]
+    })
     modelRows.replaceChildren(
+      ...builtins,
       ...presets.map((p) => {
         const conf = config?.providers.find((c) => c.id === p.id)
         const row = settingRow(
@@ -236,7 +251,7 @@ export function installHomeSettings(deps: { music: MusicControls }) {
     // 建镇用的模型：连上的服务里选一个；一个都没有时，连上第一个会自动用它
     // 内置模型只给村民过日子用，不会建镇
     const usable = (config?.providers ?? []).filter(
-      (p) => p.id !== BUILTIN && hasModel({ active: null, providers: [p] })
+      (p) => p.id !== BUILTIN && p.id !== JEV && hasModel({ active: null, providers: [p] })
     )
     if (!usable.length) {
       toolRows.replaceChildren(
@@ -249,7 +264,7 @@ export function installHomeSettings(deps: { music: MusicControls }) {
     const choices: ModelChoice[] = []
     for (const p of usable) {
       const current = config?.active?.provider === p.id ? config.active.model : undefined
-      for (const model of quickModelNames(p.id, current, p.model)) {
+      for (const model of choiceModels(p, current)) {
         const selected = config?.active?.provider === p.id && config.active.model === model
         choose.append(new Option(`${p.name} · ${model}`, String(choices.length), false, selected))
         choices.push({ provider: p.id, model })

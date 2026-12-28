@@ -16,7 +16,7 @@ import {
   percent,
   refreshBuiltinSoon,
 } from './models/builtin'
-import { BUILTIN } from './providers'
+import { AI00, BUILTIN, JEV } from './providers'
 import type { ModelOption, createModelSession } from './models/session'
 import type { ModelChoice, PopulationView, RosterMember } from './protocol'
 import type { ShellPanel } from './shell/panel'
@@ -198,6 +198,22 @@ export function installModelWait(
       return builtinPlan(
         waiting.filter((m) => modelOf(m.id)?.provider === BUILTIN).map((m) => m.name)
       )
+    if (provider === JEV)
+      return {
+        head: 'JEV 模型还没准备好',
+        body: `${namesOf(names)}用的是 JEV 模型，请检查本机的 RWKV 0.1B / 1.5B 模型文件是否齐全。`,
+        flag: '等 JEV 模型',
+        label: '',
+        run: () => {},
+      }
+    if (provider === AI00)
+      return {
+        head: '内置 Ai00-X 引擎还没准备好',
+        body: `${namesOf(names)}用的是内置 Ai00-X 引擎，请检查本机模型目录里有没有 .gguf 模型文件，或到设定里换一个模型。`,
+        flag: '等内置引擎',
+        label: '',
+        run: () => {},
+      }
     const name = provider ? models.providerName(provider) : '模型服务'
     return {
       head: `${name} 还没连上`,
@@ -339,6 +355,12 @@ export function installModelWait(
         const p = builtinPlan([m.name])
         return { text: `${p.head}。${p.body}`, label: p.label, run: p.run }
       }
+      if (model.provider === AI00)
+        return {
+          text: `${m.name}用的内置 Ai00-X 引擎还没准备好，请检查本机模型目录里的 .gguf 文件。`,
+          label: '',
+          run: () => {},
+        }
       const name = models.providerName(model.provider)
       return {
         text: `${m.name}用的 ${name} 还没连上，填好密钥后就会开始行动。`,

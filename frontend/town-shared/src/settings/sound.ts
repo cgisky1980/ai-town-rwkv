@@ -65,7 +65,12 @@ interface SoundSwitch {
 
 export function createSoundPage(
   game: boolean,
-  audio: { music: MusicControls; story: SoundSwitch; effects: SoundSwitch }
+  audio: {
+    music: MusicControls
+    story: SoundSwitch
+    effects: SoundSwitch
+    speech: SoundSwitch
+  }
 ): SettingsPage {
   const page = el('section', '', 'spage')
   page.append(el('h2', '声音与按键'))
@@ -79,6 +84,7 @@ export function createSoundPage(
         '有人去世、遇害、健康危重、缺吃少喝时换上相应的曲子；关掉后不因这些换曲',
       ],
       [audio.effects, '音效', '脚步声、下雨与环境氛围声'],
+      [audio.speech, '语音', '狼人杀、执剑人之夜里轮流发言时用本机 TTS 朗读'],
     ] as const
   ).map(([sound, label, description]) => {
     const control = switchControl(label, () => {

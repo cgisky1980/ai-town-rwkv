@@ -48,4 +48,7 @@ pub struct ProviderView {
     /// 这个服务记着的模型名（见 ProviderConfigMsg::model）；没填过为空串
     #[serde(default)]
     pub model: String,
+    /// 本机服务能直接选的模型清单（内置 Ai00-X 引擎扫描模型目录得到）；没有动态清单时为空
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub models: Vec<String>,
 }
